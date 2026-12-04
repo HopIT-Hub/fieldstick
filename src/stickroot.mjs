@@ -50,6 +50,17 @@ export function redirectElectronPaths(app, p) {
   app.commandLine.appendSwitch('disk-cache-dir', path.join(p.electron, 'cache'));
   // Our own process temp goes to the stick too.
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = p.tmp;
+  if (process.platform === 'linux') {
+    // Chromium, GTK, fontconfig and GPU drivers write config/caches under these.
+    // Set here they cover the browser process; the launcher should export them too
+    // so processes started before main.mjs runs (zygote) inherit them.
+    Object.assign(process.env, {
+      XDG_CONFIG_HOME: p.xdgConfig, XDG_DATA_HOME: p.xdgData, XDG_STATE_HOME: p.xdgState, XDG_CACHE_HOME: p.xdgCache,
+      MESA_SHADER_CACHE_DIR: path.join(p.xdgCache, 'mesa'), __GL_SHADER_DISK_CACHE_PATH: path.join(p.xdgCache, 'nv'),
+    });
+    // Don't store a "Safe Storage" key in the host's GNOME keyring / KWallet.
+    app.commandLine.appendSwitch('password-store', 'basic');
+  }
 }
 
 export function hostHome() { return os.homedir(); }
