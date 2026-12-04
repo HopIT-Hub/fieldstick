@@ -23,7 +23,8 @@ export function bundleId() {
 
 function candidates(app) {
   const home = os.homedir();
-  const names = [...new Set([app.getName(), 'Electron'])];
+  // Dev Electron defaults to the generic name too; a packaged build never does.
+  const names = app.isPackaged ? [app.getName()] : [...new Set([app.getName(), 'Electron'])];
   if (process.platform === 'darwin') {
     const id = bundleId();
     const lib = path.join(home, 'Library');
@@ -85,7 +86,7 @@ export function recordHostState(app) {
   const domainExisted = c.domain ? prefsExisted(c.paths[0]) : true;
   const created = c.paths.filter((p, i) => (c.domain && i === 0 ? !domainExisted : !fs.existsSync(p)));
   recorded = { domain: domainExisted ? null : c.domain, created };
-  return { domain: c.domain, domainExisted, absent: recorded.created };
+  return { domain: c.domain, domainExisted, absent: created.length };
 }
 
 export function cleanupHostTraces() {
