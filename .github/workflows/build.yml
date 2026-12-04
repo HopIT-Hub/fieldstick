@@ -1,0 +1,61 @@
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
+  # Fails unless the smoke report says every path and the PTY env stay on the stick.
+  SMOKE_CHECK: >-
+    const t = require('fs').readFileSync(process.argv[1], 'utf8');
+    const r = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+    const ok = { allOnStick: r.allOnStick, ptyEnvOnStick: r.ptyEnvOnStick, hostKeyStripped: r.hostKeyStripped };
+    console.log(JSON.stringify(ok));
+    if (!Object.values(ok).every((v) => v === true)) process.exit(1);
+jobs:
+  build:
+    name: ${{ matrix.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, key: mac-arm64, target: --mac --arm64, exe: dist/mac-arm64/FieldStick.app/Contents/MacOS/FieldStick, out: dist/*.zip }
+          - { os: macos-15-intel, key: mac-x64, target: --mac --x64, exe: dist/mac/FieldStick.app/Contents/MacOS/FieldStick, out: dist/*.zip }
+          - { os: windows-latest, key: win-x64, target: --win --x64, exe: dist/win-unpacked/FieldStick.exe, out: dist/win-unpacked }
+          - { os: ubuntu-latest, key: linux-x64, target: --linux --x64, exe: dist/linux-unpacked/fieldstick, out: dist/*.tar.gz }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rebuild node-pty for Electron
+        run: npm run rebuild
+      - name: Prepare a temp stick
+        run: mkdir -p "$RUNNER_TEMP/stick" && cp -r dev-stick/config "$RUNNER_TEMP/stick/"
+      - name: Smoke (source)
+        run: |
+          [ "$RUNNER_OS" = Linux ] && wrap="xvfb-run -a" && flags=--no-sandbox
+          FIELDSTICK_ROOT="$RUNNER_TEMP/stick" $wrap npx electron . --smoke $flags > smoke.txt 2>&1 || true
+          cat smoke.txt
+          node -e "$SMOKE_CHECK" smoke.txt
+      - name: Package (unsigned)
+        run: npx electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never
+      - name: Smoke (packaged)
+        run: |
+          rm -rf "$RUNNER_TEMP/stick/home"
+          [ "$RUNNER_OS" = Linux ] && wrap="xvfb-run -a" && flags=--no-sandbox
+          FIELDSTICK_ROOT="$RUNNER_TEMP/stick" $wrap "${{ matrix.exe }}" --smoke $flags > smoke.txt 2>&1 || true
+          cat smoke.txt
+          node -e "$SMOKE_CHECK" smoke.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fieldstick-${{ matrix.key }}
+          path: ${{ matrix.out }}
+          if-no-files-found: error
