@@ -52,7 +52,8 @@ function assertNoSecrets(src) {
 }
 
 // Copy a tree, keeping symlinks as symlinks. Timestamps are not copied: Electron ships files
-// dated 1980-01-01 UTC, which is before the exFAT epoch in western time zones (EINVAL).
+// dated exactly 1980-01-01T00:00Z, and macOS's exFAT driver rejects that time with EINVAL
+// (so `ditto` or `cp -p` onto the stick report errors, although the contents arrive intact).
 function copyTree(src, dst) {
   fs.rmSync(dst, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -89,6 +90,8 @@ function elfArch(file) {
   return { 62: 'x64', 183: 'arm64' }[b.readUInt16LE(18)] ?? null;
 }
 
+const EXPECTED = { mac: 'FieldStick.app', win: 'FieldStick.exe', linux: 'fieldstick' };
+
 // --- Find packaged builds --------------------------------------------------------------------
 // Returns [{ kind: 'mac'|'win'|'linux', src, keys: ['mac-arm64', ...] }]
 function classify(dir) {
@@ -104,7 +107,9 @@ function classify(dir) {
   const exe = files.find((f) => /\.exe$/i.test(f) && !/^uninstall/i.test(f));
   if (exe) { const a = peArch(path.join(dir, exe)); return a && { kind: 'win', src: dir, keys: [`win-${a}`], exe }; }
   if (has('chrome-sandbox')) {
-    const elf = files.map((f) => path.join(dir, f)).find((f) => fs.statSync(f).isFile() && !/\.(so|bin|pak|dat)/.test(f) && !f.endsWith('chrome-sandbox') && elfArch(f));
+    // Prefer the launcher's entry name; other ELFs (chrome_crashpad_handler, ...) only give the arch.
+    const elf = [EXPECTED.linux, ...files].map((f) => path.join(dir, f))
+      .find((f) => fs.statSync(f, { throwIfNoEntry: false })?.isFile() && !/\.(so|bin|pak|dat)$|^chrome-sandbox$/.test(path.basename(f)) && elfArch(f));
     return elf && { kind: 'linux', src: dir, keys: [`linux-${elfArch(elf)}`], exe: path.basename(elf) };
   }
   return null;
@@ -135,7 +140,6 @@ function findBuilds(root, staging) {
 }
 
 // --- Assemble --------------------------------------------------------------------------------
-const EXPECTED = { mac: 'FieldStick.app', win: 'FieldStick.exe', linux: 'fieldstick' };
 
 // Collect every source first and check all of them for secrets before touching the stick.
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'make-stick-'));
@@ -144,9 +148,14 @@ const byKey = new Map();
 if (opt.artifacts) {
   for (const b of findBuilds(path.resolve(opt.artifacts), staging)) {
     if (!b.keys.length) { log(`warning: unknown arch, skipped ${b.src}`); continue; }
-    if (b.kind === 'mac' && process.platform === 'win32') { log(`warning: cannot keep .app symlinks on a Windows host, skipped ${b.src}`); continue; }
+    // Only verified path for a mac build: assembled on macOS (symlinks onto exFAT via the macOS driver).
+    if (b.kind === 'mac' && process.platform !== 'darwin') { log(`warning: mac builds must be assembled on macOS, skipped ${b.src}`); continue; }
+    b.zipped = b.src.startsWith(staging);
     for (const k of b.keys) {
-      if (byKey.has(k)) die(`two builds for ${k}:\n  ${byKey.get(k).src}\n  ${b.src}`);
+      const prev = byKey.get(k);
+      if (prev && prev.zipped === b.zipped) die(`two builds for ${k}:\n  ${prev.src}\n  ${b.src}`);
+      if (prev && !prev.zipped) { log(`${k}: using unpacked ${prev.src}, ignoring zipped copy`); continue; }
+      if (prev) log(`${k}: using unpacked ${b.src}, ignoring zipped copy`);
       byKey.set(k, b);
     }
   }
