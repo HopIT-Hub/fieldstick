@@ -15,6 +15,7 @@ env:
     if (!Object.values(ok).every((v) => v === true)) process.exit(1);
 jobs:
   build:
+    name: ${{ matrix.key }}
     strategy:
       fail-fast: false
       matrix:
