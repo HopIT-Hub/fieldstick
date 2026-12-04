@@ -1,69 +1,72 @@
 # FieldStick
 
-A portable agent harness that runs straight off a USB stick on a customer's machine.
+A portable agent app that runs straight off a USB stick on a customer's machine.
 Nothing is copied or installed on the host. One identical UI on Windows, macOS and Linux.
 
-Status: **prototype scaffold** (Skunkworks). Decisions in `docs/decisions/`, research in `docs/research/`.
+Status: **prototype** (Skunkworks). Decisions in `docs/decisions/`, research in `docs/research/`.
+FieldStick is a working name.
 
-## What works today (verified on macOS arm64, 2026-12-02)
-- Electron app with an unlock screen, a provider/model/harness picker and terminal tabs (xterm.js + node-pty).
-- Electron's configured paths (userData, session, cache, temp, logs, crash dumps) and each session's
-  `HOME`, `XDG_*` and `TMPDIR` point at `<stick>/home/`. Checked by `npm run smoke`.
-- Host provider variables (`ANTHROPIC_*`, `OPENAI_*`, `CLAUDE_*`, `OPENCODE_*`, …) are stripped from sessions,
-  so a harness can't fall back to the customer's own keys or endpoints. Checked by `npm run smoke`.
-- `secrets/keys.age` (passphrase age, same format as the HopHold vault) decrypts into memory only.
-- Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per session.
-  Model list can be typed or fetched live from the endpoint (↻).
-- Harness routing: Anthropic-format profiles can use Claude Code or opencode; OpenAI-format profiles use opencode.
-  Claude Code launch verified from the GUI (fresh config on the stick, onboarding screen shown).
-  The opencode config is generated per session, references the key by env var only, and is deleted on exit.
+## What it does
+- Unlock screen: the passphrase decrypts `secrets/keys.age` into main-process memory only (ADR 0005).
+- Chat GUI driven by opencode (ADR 0008): streaming replies, tool calls as cards with Approve and Deny,
+  a sessions sidebar (working / waiting on you / done) and a terminal drawer with real shells.
+- Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).
+  Model lists can be typed or fetched live (↻).
+- Each chat runs its own `opencode serve` from the stick, bound to 127.0.0.1 on a random port, behind a random
+  per-launch password. Every tool call asks for approval. Project-level opencode config is ignored.
+- The key reaches opencode only as the env var `FIELDSTICK_API_KEY`; the generated config names the variable,
+  never the key, and is deleted when the chat closes.
+- All app state, shells and opencode data live under `<stick>/home/`. Host provider variables
+  (`ANTHROPIC_*`, `OPENAI_*`, `OPENCODE_*`, …) are stripped from everything the app starts.
 
-## Known host writes (measured on macOS, 2026-12-02)
-- `~/Library/Preferences/com.github.Electron.plist` — macOS user defaults, written for any app. A packaged build
-  writes `<bundle-id>.plist` instead. Fix to try: delete our defaults domain on quit.
-- Not yet separable on the dev Mac because Claude Code itself runs there: `~/Library/Caches/claude-cli-nodejs`.
-  Needs the clean-host snapshot test.
+## Verified (2026-12-04)
+- CI builds unsigned portable apps for macOS arm64 and x64, Windows x64 and Linux x64; the smoke test passes
+  from source and from the packaged app on every runner.
+- GUI test (`tests/gui/opencode.spec.cjs`) on macOS arm64 with real opencode v2.4.4 against a local stub endpoint:
+  approve runs the tool, deny blocks it, the opencode server rejects requests without the password,
+  no key appears on disk, no opencode process survives quit.
+- A signed Electron .app assembled onto exFAT keeps its symlinks and signature and launches (macOS, disk image).
 
 ## Not done / untested
-- Windows and Linux builds (node-pty is native: one build per OS/arch).
-- Packaging (electron-builder), code signing and notarization.
-- Running from a real exFAT stick (see ADR 0006 open questions).
-- A live call to Kimi or any provider: only dummy keys so far.
-- opencode sessions (opencode isn't installed on the dev Mac).
-- Bundling the CLIs (`claude`, `opencode`), PortableGit, `llama-server`, models and a bundled mono font.
-- Leave-no-trace run on a clean host with `tools/snapshot-test.mjs`.
+- Windows and Linux beyond CI: no real-hardware runs, no leave-no-trace measurement there.
+- A real provider call (Kimi or other): only stub endpoints so far.
+- Windows signing (ADR 0009: test unsigned first). Mac signing and notarization: `tools/sign-mac.sh`.
+- Offline engine: deferred to Skootr 2stroke (ADR 0010).
+
+## Known host writes
+- macOS: the user-defaults domain `<bundle-id>.plist` (StoreKit creates it at startup). `src/hosttrace.mjs`
+  removes it on quit if this launch created it. It stays after a crash or force quit.
+- Windows and Linux: `src/hosttrace.mjs` lists the paths removed on quit. OS launch records (LaunchServices,
+  Prefetch, UserAssist, the systemd journal) and shared GPU shader caches are not cleaned.
 
 ## Dev
 ```bash
 npm install
-npm run rebuild             # rebuild node-pty for Electron
-npm run smoke               # headless check: paths, PTY env and host-var stripping
-npm start                   # GUI against dev-stick/
+npm run rebuild                         # rebuild node-pty for Electron
+npm run fetch-bins                      # opencode + font into dev-stick/bin (pinned, SHA-256 checked)
+npm run smoke                           # headless check: paths, PTY env, host-var stripping
+npm start                               # GUI against dev-stick/
+PLAYWRIGHT_PATH=<path to playwright> node tests/gui/opencode.spec.cjs   # GUI test, stub endpoint
 ```
+Create `dev-stick/secrets/keys.age` with `npm run make-secrets` (dummy keys for dev). It is git-ignored.
+Install the secret-scan hook once per clone: `sh tools/hooks/install.sh`.
 
-`dev-stick/` stands in for the USB stick. Create its `secrets/keys.age` with `npm run make-secrets` using dummy
-keys; it is git-ignored and never committed. FieldStick is a working name.
+## Building a stick
+1. Download the CI artifacts (`fieldstick-<os-arch>`).
+2. `node tools/fetch-bins.mjs --stick <dir> --all` (or `--targets`) to stage opencode and the font.
+3. `node tools/make-stick.mjs --stick <mounted exFAT stick> --artifacts <artifacts dir> --bins <dir>/bin`
+   (assemble Mac builds on a Mac).
+4. Add `secrets/keys.age`: `node tools/make-secrets.mjs keys.json <stick>/secrets/keys.age`, then delete `keys.json`.
 
-## Stick layout (ADR 0006)
-```
-<stick>/
-  launch.command | launch.cmd | launch.sh   from launchers/
-  app/<os-arch>/            packaged FieldStick builds
-  bin/<os-arch>/            claude, opencode, llama-server, PortableGit (Windows)
-  config/providers.json     from config/providers.example.json
-  secrets/keys.age          node tools/make-secrets.mjs keys.json <stick>/secrets/keys.age
-  home/                     all runtime state; never leaves the stick
-  models/                   offline GGUF models
-```
+Stick layout (ADR 0006): launchers at the root, `app/<os-arch>/`, `bin/<os-arch>/`, `config/providers.json`,
+`secrets/`, `home/`, `models/`.
 
 ## Adding a provider
-Edit `config/providers.json`. Each entry has `id`, `name`, `format` (`anthropic` | `openai`), `baseUrl`,
-`keyRef` (a name inside `keys.age`; omit for keyless local servers), optional `models`, `defaultModel`,
-`smallModel`, and `claudeAuth: "api-key"` for Anthropic's own API (others take a Bearer token).
-Then add the key: put `{ "<keyRef>": "<key>" }` in a JSON file, run `make-secrets`, and delete the JSON.
+Edit `config/providers.json`: `id`, `name`, `format` (`anthropic` | `openai`), `baseUrl`, `keyRef` (a name inside
+`keys.age`; omit for keyless local servers), optional `models` and `defaultModel`.
 
 ## Security notes
-- Keys are in the env of running sessions; anyone on the host who can read process env while a session runs can see them.
+- Keys are in the env of the opencode process and its tools while a chat runs.
 - Put spending caps and usage alerts on every key. Rotate if a stick goes missing.
-- Kimi via Moonshot sends customer data to a China-based provider; use the US-hosted profile for sensitive clients (ADR 0004).
-- `npm audit` flags `tar` via node-gyp in `@electron/rebuild`: build-time only, not shipped.
+- Kimi via Moonshot sends customer data to a China-based provider; use the US-hosted profile for sensitive clients.
+- The repo is private. A gitleaks pre-commit hook and a CI scan block keys; `*.age`, keys files and certificates are git-ignored.

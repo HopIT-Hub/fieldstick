@@ -26,7 +26,6 @@ export function stickPaths(root) {
     tmp: path.join(home, 'tmp'),
     run: path.join(home, 'run'),
     logs: path.join(home, 'logs'),
-    claude: path.join(home, 'claude'),
     xdgConfig: path.join(home, 'xdg', 'config'),
     xdgData: path.join(home, 'xdg', 'data'),
     xdgState: path.join(home, 'xdg', 'state'),
@@ -39,7 +38,7 @@ export function stickPaths(root) {
 }
 
 export function redirectElectronPaths(app, p) {
-  for (const dir of [p.electron, p.tmp, p.run, p.logs, p.claude, p.xdgConfig, p.xdgData, p.xdgState, p.xdgCache]) {
+  for (const dir of [p.electron, p.tmp, p.run, p.logs, p.xdgConfig, p.xdgData, p.xdgState, p.xdgCache]) {
     fs.mkdirSync(dir, { recursive: true });
   }
   app.setPath('userData', p.electron);

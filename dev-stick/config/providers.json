@@ -4,11 +4,11 @@
     {
       "id": "kimi",
       "name": "Kimi (Moonshot)",
-      "format": "anthropic",
-      "baseUrl": "https://api.moonshot.ai/anthropic",
+      "format": "openai",
+      "baseUrl": "https://api.moonshot.ai/v1",
       "keyRef": "moonshot",
       "models": [],
-      "_verify": "Confirm base URL and current model IDs at platform.kimi.com before relying on this."
+      "_verify": "Moonshot's OpenAI-compatible endpoint (Bearer auth). Confirm current model IDs at platform.kimi.com."
     },
     {
       "id": "kimi-us",
@@ -25,13 +25,11 @@
       "format": "anthropic",
       "baseUrl": "https://api.anthropic.com",
       "keyRef": "anthropic",
-      "claudeAuth": "api-key",
       "models": [
         "claude-sonnet-5-5",
         "claude-opus-5-5",
         "claude-haiku-5-5"
-      ],
-      "smallModel": "claude-haiku-5-5"
+      ]
     },
     {
       "id": "openai",
@@ -47,7 +45,7 @@
       "format": "anthropic",
       "baseUrl": "http://127.0.0.1:8080",
       "models": [],
-      "_note": "llama-server serves both /v1/messages (Anthropic) and /v1/chat/completions (OpenAI), so Claude Code and opencode both work offline."
+      "_note": "Any OpenAI/Anthropic-compatible server on localhost. FieldStick does not ship an offline engine yet (ADR 0010: Skootr 2stroke later)."
     }
   ]
 }

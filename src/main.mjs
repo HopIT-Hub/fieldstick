@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot.mjs';
 import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
 import { unlock } from './secrets.mjs';
-import { loadProviders, harnessesFor, fetchModels, buildSession } from './providers.mjs';
+import { loadProviders, fetchModels } from './providers.mjs';
+import { createOpencodeAdapter } from './harness/opencode.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -21,12 +22,16 @@ app.on('quit', () => cleanupHostTraces()); // 'quit' also fires after app.exit()
 const SMOKE = process.argv.includes('--smoke');
 
 let keys = null;          // decrypted keys, main process memory only
-const sessions = new Map();
+const sessions = new Map(); // shell PTYs in the terminal drawer
+const harness = createOpencodeAdapter({ binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
 
 function binLookup(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
   const onStick = path.join(paths.bin, exe);
-  return fs.existsSync(onStick) ? onStick : name; // PATH fallback is for dev only
+  if (fs.existsSync(onStick)) return onStick;
+  // PATH fallback is for dev only: a packaged stick must never run the host's copy with the stick's key.
+  if (app.isPackaged) throw new Error(`${exe} is missing from ${paths.bin}`);
+  return name;
 }
 
 // Host variables that could redirect a harness to the customer's own keys or endpoints.
@@ -47,22 +52,16 @@ export function sessionEnv(extra) {
   return env;
 }
 
-function shellFor(command) {
-  if (process.platform === 'win32') {
-    const sh = 'powershell.exe';
-    return command ? [sh, ['-NoLogo', '-NoExit', '-Command', `& '${command}'`]] : [sh, ['-NoLogo']];
-  }
-  const sh = process.env.SHELL || '/bin/bash';
-  // Run the agent, then drop into a shell when it exits.
-  return command ? [sh, ['-c', `'${command.replace(/'/g, `'\\''`)}'; exec '${sh}'`]] : [sh, []];
+function shell() {
+  return process.platform === 'win32' ? ['powershell.exe', ['-NoLogo']] : [process.env.SHELL || '/bin/bash', []];
 }
 
-function spawn(win, { command, env, cols = 100, rows = 30, cleanup }) {
+function spawn(win, { cols = 100, rows = 30 }) {
   const id = randomUUID();
-  const [file, args] = shellFor(command);
-  const p = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: paths.home, env: sessionEnv(env) });
+  const [file, args] = shell();
+  const p = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: paths.home, env: sessionEnv({}) });
   p.onData((d) => win?.webContents.send('pty:data', id, d));
-  p.onExit(({ exitCode }) => { sessions.delete(id); if (cleanup) fs.rmSync(cleanup, { force: true }); win?.webContents.send('pty:exit', id, exitCode); });
+  p.onExit(({ exitCode }) => { sessions.delete(id); win?.webContents.send('pty:exit', id, exitCode); });
   sessions.set(id, p);
   return id;
 }
@@ -78,23 +77,33 @@ function registerIpc(win) {
   });
   ipcMain.handle('providers:list', () => loadProviders(paths.config).map((p) => ({
     id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, models: p.models,
-    defaultModel: p.defaultModel ?? p.models[0], harnesses: harnessesFor(p), hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
+    defaultModel: p.defaultModel ?? p.models[0], hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
   })));
   ipcMain.handle('providers:fetchModels', async (_e, id) => {
     const p = loadProviders(paths.config).find((x) => x.id === id);
     try { return { ok: true, models: await fetchModels(p, keys?.[p.keyRef] ?? '') }; }
     catch (err) { return { ok: false, error: String(err.message ?? err) }; }
   });
-  ipcMain.handle('session:start', (_e, { providerId, model, harness, cols, rows }) => {
-    if (harness === 'shell') return { ok: true, id: spawn(win, { command: null, env: {}, cols, rows }) };
+  ipcMain.handle('pty:start', (_e, { cols, rows }) => ({ ok: true, id: spawn(win, { cols, rows }) }));
+  // Chat sessions go through the harness adapter (ADR 0008). Errors come back as { ok: false, error }.
+  const call = (fn) => async (_e, ...args) => {
+    try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: String(err.message ?? err) }; }
+  };
+  ipcMain.handle('chat:start', call(({ providerId, model }) => {
     const provider = loadProviders(paths.config).find((x) => x.id === providerId);
-    if (!provider) return { ok: false, error: `unknown provider ${providerId}` };
+    if (!provider) throw new Error(`unknown provider ${providerId}`);
+    if (!model) throw new Error('pick a model');
     const key = keys?.[provider.keyRef];
-    if (!key && provider.keyRef) return { ok: false, error: `no key "${provider.keyRef}" in keys.age` };
-    const sessionId = randomUUID();
-    const s = buildSession({ provider, model, harness, key: key ?? 'none', paths, sessionId, binLookup });
-    return { ok: true, id: spawn(win, { command: s.command, env: s.env, cols, rows, cleanup: s.env.OPENCODE_CONFIG }) };
-  });
+    if (!key && provider.keyRef) throw new Error(`no key "${provider.keyRef}" in keys.age`);
+    return harness.startSession({ provider, model, key: key ?? 'none' });
+  }));
+  ipcMain.handle('chat:prompt', call((id, text) => harness.sendPrompt(id, text)));
+  ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
+  ipcMain.handle('chat:deny', call((id, permissionId) => harness.deny(id, permissionId)));
+  ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
+  ipcMain.handle('chat:close', call((id) => harness.closeSession(id)));
+  ipcMain.handle('chat:list', () => harness.listSessions());
+  harness.onEvent((ev) => { if (!win.isDestroyed()) win.webContents.send('chat:event', ev); });
   ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
   ipcMain.on('pty:resize', (_e, id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   ipcMain.on('pty:kill', (_e, id) => sessions.get(id)?.kill());
@@ -130,4 +139,14 @@ app.whenReady().then(() => {
   win.loadFile(path.join(here, 'renderer', 'index.html'));
 });
 
-app.on('window-all-closed', () => { for (const p of sessions.values()) p.kill(); keys = null; app.quit(); });
+// Every quit path (Cmd+Q, app.quit(), last window closed) passes before-quit: stop sessions there first.
+let quitting = false;
+app.on('before-quit', (e) => {
+  if (quitting) return;
+  e.preventDefault();
+  quitting = true;
+  for (const p of sessions.values()) p.kill();
+  keys = null;
+  harness.dispose().finally(() => app.quit());
+});
+app.on('window-all-closed', () => app.quit());
