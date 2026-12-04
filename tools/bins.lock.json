@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "comment": "Pinned downloads for tools/fetch-bins.mjs. sha256 values match the publisher's digests and were checked by a real download. x64 targets use opencode's 'baseline' build (no AVX2 needed); Linux uses the glibc build.",
+  "opencode": {
+    "version": "v2.4.4",
+    "release": "https://github.com/anomalyco/opencode/releases/tag/v2.4.4",
+    "member": "opencode",
+    "targets": {
+      "mac-arm64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-darwin-arm64.zip",
+        "sha256": "c625fe4af6a9351b80f11eecb3932a58484bd3c83dd71dfe4428fbe327317b7b",
+        "size": 115557588
+      },
+      "mac-x64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-darwin-x64-baseline.zip",
+        "sha256": "b1e114feb0a9cac3b5e575d71f3cf5ed0cc2ac20afba56009fa63c8bfa336918",
+        "size": 115685811
+      },
+      "win-x64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-windows-x64-baseline.zip",
+        "sha256": "d4bfb040fc558f7fa7ebd77319e2aa2fdea9f847cce765a77b852b25d70b12ae",
+        "size": 132938534
+      },
+      "win-arm64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-windows-arm64.zip",
+        "sha256": "49cad4a0b338f173e17f559d6f12bcce121d5615ac331a98eaff5056f8b83dfb",
+        "size": 125738679
+      },
+      "linux-x64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-linux-x64-baseline.tar.gz",
+        "sha256": "c70a43cb2fbbf9724aaba2c7fa47124f5af434f382083fab01508e08ed51c93c",
+        "size": 131047963
+      },
+      "linux-arm64": {
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-linux-arm64.tar.gz",
+        "sha256": "dabc62db332545a43a8fa176fefd99294527ddf44d882772a6a9b527430a2e9a",
+        "size": 129267632
+      }
+    }
+  },
+  "font": {
+    "name": "JetBrains Mono (SIL OFL 1.1)",
+    "version": "v2.304",
+    "release": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304",
+    "url": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+    "sha256": "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf",
+    "size": 5622857,
+    "dest": "fonts/JetBrainsMono",
+    "members": [
+      "fonts/variable/JetBrainsMono[wght].ttf",
+      "fonts/variable/JetBrainsMono-Italic[wght].ttf",
+      "OFL.txt",
+      "AUTHORS.txt"
+    ]
+  }
+}
