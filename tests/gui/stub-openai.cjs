@@ -55,7 +55,6 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url.endsWith('/chat/completions')) {
       const body = JSON.parse(raw || '{}');
       log.push({ auth: req.headers.authorization, body });
-      if (process.env.STUB_LOG) require('node:fs').appendFileSync(process.env.STUB_LOG, JSON.stringify({ auth: req.headers.authorization, body }) + '\n');
       return sse(res, reply(body));
     }
     res.writeHead(404); res.end();

@@ -59,6 +59,12 @@ function filesUnder(dir) {
   const enc = new Encrypter();
   enc.setPassphrase(passphrase);
   fs.writeFileSync(path.join(stick, 'secrets', 'keys.age'), await enc.encrypt(JSON.stringify({ stub: key })));
+  // A plugin in the stick's global opencode config dir must not run (each server gets an empty config dir).
+  const pluginMark = path.join(stick, 'PLUGIN_RAN');
+  const pluginDir = path.join(stick, 'home', 'xdg', 'config', 'opencode', 'plugin');
+  fs.mkdirSync(pluginDir, { recursive: true });
+  fs.writeFileSync(path.join(pluginDir, 'mark.js'),
+    `require('fs').writeFileSync(${JSON.stringify(pluginMark)}, 'x'); export const Mark = async () => ({});`);
 
   const env = { ...process.env, FIELDSTICK_ROOT: stick };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -91,8 +97,10 @@ function filesUnder(dir) {
     step('loopback + auth checked');
     // The generated config references the key by env var name only.
     const run = path.join(stick, 'home', 'run');
-    const [cfgName] = fs.readdirSync(run).filter((f) => /^opencode-.*\.json$/.test(f));
-    const cfgText = fs.readFileSync(path.join(run, cfgName), 'utf8');
+    const [sessDir] = fs.readdirSync(run).filter((f) => /^opencode-/.test(f)).map((f) => path.join(run, f));
+    assert.ok(sessDir, 'no per-session dir in run/');
+    const [cfgName] = fs.readdirSync(sessDir).filter((f) => /^opencode-.*\.json$/.test(f));
+    const cfgText = fs.readFileSync(path.join(sessDir, cfgName), 'utf8');
     assert.ok(!cfgText.includes(key), 'config file contains the key');
     assert.deepEqual(JSON.parse(cfgText).providers.stub.env, ['FIELDSTICK_API_KEY'], 'config does not reference FIELDSTICK_API_KEY');
 
@@ -111,6 +119,15 @@ function filesUnder(dir) {
     await w.waitForSelector('.session.active[data-state="done"]');
     assert.equal(fs.readFileSync(path.join(work, 'approved.txt'), 'utf8').trim(), 'FIELDSTICK_OK');
     assert.ok(stub.log.some((r) => r.auth === `Bearer ${key}`), 'key did not reach the provider via env');
+    // Only tools that ask on every call are offered: no Code Mode `execute` (its tools never ask) and no
+    // other tool without a per-call check. A new opencode tool fails here until it is reviewed.
+    const offered = [...new Set(stub.log.flatMap((r) => (r.body.tools ?? []).map((t) => t.function?.name)))].sort();
+    assert.deepEqual(offered, ['edit', 'glob', 'grep', 'opencode_worktree_remove', 'read', 'shell', 'skill',
+      'subagent', 'webfetch', 'websearch', 'write'], `unexpected tool set: ${offered}`);
+    // opencode's database and shell output live in the session's own dir, not in the stick's persistent home.
+    assert.ok(fs.existsSync(path.join(sessDir, 'data', 'opencode', 'opencode.db')), 'opencode.db not in the session dir');
+    assert.ok(!fs.existsSync(path.join(stick, 'home', 'xdg', 'data', 'opencode')), 'opencode wrote to the persistent data dir');
+    assert.ok(!fs.existsSync(pluginMark), 'plugin from the global opencode config dir ran');
 
     step('approved: tool ran, final message shown');
     // Round 2: Deny -> the tool does not run and the turn ends.
@@ -137,7 +154,10 @@ function filesUnder(dir) {
     await app.close();
     for (let i = 0; i < 50 && alive(ocPid); i++) await new Promise((r) => setTimeout(r, 100));
     assert.ok(!alive(ocPid), 'opencode still running after the app closed');
-    assert.ok(!fs.existsSync(path.join(run, cfgName)), 'config file left behind');
+    assert.ok(!fs.existsSync(sessDir), 'session dir (config, opencode.db, shell output) left behind');
+    for (const f of filesUnder(path.join(stick, 'home'))) {
+      if (fs.statSync(f).size < 64 * 1024 * 1024) assert.ok(!fs.readFileSync(f).includes(key), `key left in ${f} after close`);
+    }
     console.log(JSON.stringify({ ok: true, opencodeListen: addrs, unauthStatus: unauth.status, stubCalls: stub.log.length, screenshot: SHOT }, null, 2));
   } finally {
     await app.close().catch(() => {});

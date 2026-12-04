@@ -163,9 +163,14 @@ async function decide(c, card, verdict) {
 function renderTool(c, ev) {
   const card = toolCard(c, ev);
   card.dataset.status = ev.status;
-  card.querySelector('.tool-name').textContent = ev.name ?? 'tool';
+  // While asking, show what the approval covers (the permission's action and resources), not only the
+  // tool's input: one tool call can ask for a different action than its name suggests.
+  const asking = ev.status === 'asking' && ev.action;
+  const name = ev.name ?? 'tool';
+  card.querySelector('.tool-name').textContent = !asking ? name : ev.action === name ? name : `${ev.action} (${name})`;
   card.querySelector('.tool-status').textContent = TOOL_LABEL[ev.status] ?? ev.status;
-  const args = ev.input ?? (ev.resources ? { [ev.action ?? 'resources']: ev.resources } : undefined);
+  const args = asking ? { action: ev.action, resources: ev.resources ?? [], ...(ev.input ? { input: ev.input } : {}) }
+    : ev.input ?? (ev.resources ? { [ev.action ?? 'resources']: ev.resources } : undefined);
   if (args) card.querySelector('.tool-args').textContent = JSON.stringify(args, null, 2);
   if (ev.status === 'asking' && ev.permissionId) {
     card.dataset.permissionId = ev.permissionId;

@@ -3,7 +3,7 @@
 //
 //   node tools/fetch-bins.mjs --stick <dir> [--targets mac-arm64,win-x64,...|--all] [--cache <dir>] [--keep-cache]
 //
-// Writes <stick>/bin/<os-arch>/opencode(.exe) per target and <stick>/bin/fonts/JetBrainsMono/ once.
+// Writes <stick>/bin/<os-arch>/opencode(.exe) per target.
 // Every archive is checked against its pinned SHA-256 before anything is extracted; a mismatch aborts.
 // Re-runs skip what a marker file (.fetch-bins.json) says is already installed at the pinned version.
 // Archives are read in memory with Node built-ins (zlib); nothing outside the stick and the cache is written.
@@ -175,27 +175,6 @@ async function installOpencode(lock, target, stick, args) {
   console.log(`  ok       ${path.join(dir, exe)}`);
 }
 
-async function installFont(lock, stick, args) {
-  const pin = lock.font;
-  const dir = path.join(stick, 'bin', pin.dest);
-  const marker = readMarker(dir);
-  if (isInstalled(dir, marker.font, pin)) return console.log(`  skip     ${pin.name} ${pin.version} (installed)`);
-  const archive = await fetchPinned(pin, args.cache);
-  const files = readArchive(archive, (n) => pin.members.includes(n));
-  const missing = pin.members.filter((m) => !files.has(m));
-  if (missing.length) throw new Error(`${path.basename(archive)}: missing ${missing.join(', ')}`);
-  const sizes = {};
-  for (const [member, data] of files) {
-    const name = path.posix.basename(member);
-    writeFile(path.join(dir, name), data, 0o644);
-    sizes[name] = data.length;
-  }
-  marker.font = { version: pin.version, url: pin.url, sha256: pin.sha256, files: sizes };
-  writeMarker(dir, marker);
-  if (!args.keepCache) fs.rmSync(archive, { force: true });
-  console.log(`  ok       ${dir}`);
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const lock = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
@@ -208,8 +187,6 @@ async function main() {
     console.log(`[${t}]`);
     await installOpencode(lock, t, stick, args);
   }
-  console.log('[fonts]');
-  await installFont(lock, stick, args);
 }
 
 main().catch((err) => {

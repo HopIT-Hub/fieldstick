@@ -4,7 +4,6 @@
   "opencode": {
     "version": "v2.4.4",
     "release": "https://github.com/anomalyco/opencode/releases/tag/v2.4.4",
-    "member": "opencode",
     "targets": {
       "mac-arm64": {
         "url": "https://github.com/anomalyco/opencode/releases/download/v2.4.4/opencode-darwin-arm64.zip",
@@ -37,20 +36,5 @@
         "size": 129267632
       }
     }
-  },
-  "font": {
-    "name": "JetBrains Mono (SIL OFL 1.1)",
-    "version": "v2.304",
-    "release": "https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304",
-    "url": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
-    "sha256": "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf",
-    "size": 5622857,
-    "dest": "fonts/JetBrainsMono",
-    "members": [
-      "fonts/variable/JetBrainsMono[wght].ttf",
-      "fonts/variable/JetBrainsMono-Italic[wght].ttf",
-      "OFL.txt",
-      "AUTHORS.txt"
-    ]
   }
 }

@@ -2,13 +2,15 @@
 // Must run before app.ready.
 import path from 'node:path';
 import fs from 'node:fs';
-import os from 'node:os';
 
 export function resolveStickRoot(app) {
-  // Launchers set FIELDSTICK_ROOT. Fallback: two levels above the app bundle
-  // (stick/app/<os-arch>/...), then the dev-stick folder next to the source.
+  // Launchers set FIELDSTICK_ROOT. Fallback for a packaged build: the stick root above app/<os-arch>/
+  // (mac: .../app/<os-arch>/FieldStick.app/Contents/MacOS/FieldStick), else dev-stick next to the source.
   if (process.env.FIELDSTICK_ROOT) return path.resolve(process.env.FIELDSTICK_ROOT);
-  if (app.isPackaged) return path.resolve(path.dirname(process.execPath), '..', '..');
+  if (app.isPackaged) {
+    const up = process.platform === 'darwin' ? ['..', '..', '..', '..', '..'] : ['..', '..'];
+    return path.resolve(path.dirname(process.execPath), ...up);
+  }
   return path.resolve(app.getAppPath(), 'dev-stick');
 }
 
@@ -51,15 +53,14 @@ export function redirectElectronPaths(app, p) {
   process.env.TMPDIR = process.env.TEMP = process.env.TMP = p.tmp;
   if (process.platform === 'linux') {
     // Chromium, GTK, fontconfig and GPU drivers write config/caches under these.
-    // Set here they cover the browser process; the launcher should export them too
-    // so processes started before main.mjs runs (zygote) inherit them.
-    Object.assign(process.env, {
+    // launch.sh exports these before Chromium starts; fill in any that are unset (dev, direct launches).
+    const want = {
       XDG_CONFIG_HOME: p.xdgConfig, XDG_DATA_HOME: p.xdgData, XDG_STATE_HOME: p.xdgState, XDG_CACHE_HOME: p.xdgCache,
       MESA_SHADER_CACHE_DIR: path.join(p.xdgCache, 'mesa'), __GL_SHADER_DISK_CACHE_PATH: path.join(p.xdgCache, 'nv'),
-    });
+    };
+    for (const [k, v] of Object.entries(want)) process.env[k] ??= v;
     // Don't store a "Safe Storage" key in the host's GNOME keyring / KWallet.
     app.commandLine.appendSwitch('password-store', 'basic');
   }
 }
 
-export function hostHome() { return os.homedir(); }

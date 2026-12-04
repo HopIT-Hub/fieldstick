@@ -28,7 +28,7 @@
  *   { kind: 'text', sessionId: string, messageId: string, delta: string } |
  *   { kind: 'text-end', sessionId: string, messageId: string, text: string } |
  *   { kind: 'tool', sessionId: string, toolId: string, name?: string, input?: object,
- *     status: ToolStatus, permissionId?: string, resources?: string[], output?: string, error?: string } |
+ *     status: ToolStatus, permissionId?: string, action?: string, resources?: string[], output?: string, error?: string } |
  *   { kind: 'error', sessionId: string, message: string } |
  *   { kind: 'exit', sessionId: string, message: string }
  * )} HarnessEvent

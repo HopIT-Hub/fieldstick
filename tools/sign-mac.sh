@@ -9,7 +9,7 @@ IDENTITY="${SIGN_IDENTITY:-Developer ID Application: Hop Holdings Ltd}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-skootr-notary}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 ENT="$REPO/build/entitlements.mac.plist"
-IN="${1:?usage: sign-mac.sh <zip|app> [--notarize]}"
+IN="$(cd "$(dirname "${1:?usage: sign-mac.sh <zip|app> [--notarize]}")" && pwd)/$(basename "$1")"
 NOTARIZE="${2:-}"
 
 OUT="$(mktemp -d)/signed"
@@ -19,6 +19,8 @@ APP="$(find "$OUT" -maxdepth 2 -name '*.app' -type d | head -1)"
 [ -n "$APP" ] || { echo "no .app found in $IN" >&2; exit 1; }
 
 # Sign every nested Mach-O (frameworks, helpers, node-pty's pty.node and spawn-helper) inside-out.
+# Run from the repo so node resolves @electron/osx-sign from its node_modules.
+cd "$REPO"
 node -e '
 const { signAsync } = require("@electron/osx-sign");
 signAsync({

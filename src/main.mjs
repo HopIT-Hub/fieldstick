@@ -15,7 +15,7 @@ const pty = require('node-pty');
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // --- Everything below this line must keep host writes at zero. ---
-const hostState = recordHostState(app); // before redirectElectronPaths: it reads the host's XDG vars
+const hostState = recordHostState(app); // before redirectElectronPaths changes this process's XDG vars (dev and direct launches; launch.sh already points them at the stick)
 const paths = stickPaths(resolveStickRoot(app));
 redirectElectronPaths(app, paths);
 app.on('quit', () => cleanupHostTraces()); // 'quit' also fires after app.exit()
@@ -53,15 +53,20 @@ export function sessionEnv(extra) {
 }
 
 function shell() {
-  return process.platform === 'win32' ? ['powershell.exe', ['-NoLogo']] : [process.env.SHELL || '/bin/bash', []];
+  // PSReadLine would save every typed command to the host's %APPDATA%; turn its history file off.
+  if (process.platform === 'win32') {
+    return ['powershell.exe', ['-NoLogo', '-NoExit', '-Command', 'try { Set-PSReadLineOption -HistorySaveStyle SaveNothing } catch {}']];
+  }
+  return [process.env.SHELL || '/bin/bash', []];
 }
 
 function spawn(win, { cols = 100, rows = 30 }) {
   const id = randomUUID();
   const [file, args] = shell();
   const p = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: paths.home, env: sessionEnv({}) });
-  p.onData((d) => win?.webContents.send('pty:data', id, d));
-  p.onExit(({ exitCode }) => { sessions.delete(id); win?.webContents.send('pty:exit', id, exitCode); });
+  const send = (...a) => { if (win && !win.isDestroyed()) win.webContents.send(...a); };
+  p.onData((d) => send('pty:data', id, d));
+  p.onExit(({ exitCode }) => { sessions.delete(id); send('pty:exit', id, exitCode); });
   sessions.set(id, p);
   return id;
 }
@@ -101,8 +106,6 @@ function registerIpc(win) {
   ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
   ipcMain.handle('chat:deny', call((id, permissionId) => harness.deny(id, permissionId)));
   ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
-  ipcMain.handle('chat:close', call((id) => harness.closeSession(id)));
-  ipcMain.handle('chat:list', () => harness.listSessions());
   harness.onEvent((ev) => { if (!win.isDestroyed()) win.webContents.send('chat:event', ev); });
   ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
   ipcMain.on('pty:resize', (_e, id, cols, rows) => sessions.get(id)?.resize(cols, rows));

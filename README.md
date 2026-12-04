@@ -13,7 +13,7 @@ FieldStick is a working name.
 - Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).
   Model lists can be typed or fetched live (↻).
 - Each chat runs its own `opencode serve` from the stick, bound to 127.0.0.1 on a random port, behind a random
-  per-launch password. Every tool call asks for approval. Project-level opencode config is ignored.
+  per-launch password. Allowed tools ask for approval on every call; the rest are denied. Project-level opencode config is ignored.
 - The key reaches opencode only as the env var `FIELDSTICK_API_KEY`; the generated config names the variable,
   never the key, and is deleted when the chat closes.
 - All app state, shells and opencode data live under `<stick>/home/`. Host provider variables
@@ -36,14 +36,15 @@ FieldStick is a working name.
 ## Known host writes
 - macOS: the user-defaults domain `<bundle-id>.plist` (StoreKit creates it at startup). `src/hosttrace.mjs`
   removes it on quit if this launch created it. It stays after a crash or force quit.
-- Windows and Linux: `src/hosttrace.mjs` lists the paths removed on quit. OS launch records (LaunchServices,
+- Windows: `src/hosttrace.mjs` lists the paths removed on quit. Linux: `launch.sh` points HOME and XDG at the stick
+  before the app starts, so nothing is written under the host's home. OS launch records (LaunchServices,
   Prefetch, UserAssist, the systemd journal) and shared GPU shader caches are not cleaned.
 
 ## Dev
 ```bash
 npm install
 npm run rebuild                         # rebuild node-pty for Electron
-npm run fetch-bins                      # opencode + font into dev-stick/bin (pinned, SHA-256 checked)
+npm run fetch-bins                      # opencode into dev-stick/bin (pinned, SHA-256 checked)
 npm run smoke                           # headless check: paths, PTY env, host-var stripping
 npm start                               # GUI against dev-stick/
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/opencode.spec.cjs   # GUI test, stub endpoint
@@ -53,13 +54,13 @@ Install the secret-scan hook once per clone: `sh tools/hooks/install.sh`.
 
 ## Building a stick
 1. Download the CI artifacts (`fieldstick-<os-arch>`).
-2. `node tools/fetch-bins.mjs --stick <dir> --all` (or `--targets`) to stage opencode and the font.
+2. `node tools/fetch-bins.mjs --stick <dir> --all` (or `--targets`) to stage opencode.
 3. `node tools/make-stick.mjs --stick <mounted exFAT stick> --artifacts <artifacts dir> --bins <dir>/bin`
    (assemble Mac builds on a Mac).
 4. Add `secrets/keys.age`: `node tools/make-secrets.mjs keys.json <stick>/secrets/keys.age`, then delete `keys.json`.
 
 Stick layout (ADR 0006): launchers at the root, `app/<os-arch>/`, `bin/<os-arch>/`, `config/providers.json`,
-`secrets/`, `home/`, `models/`.
+`secrets/`, `home/`, `models/` (reserved for the 2stroke offline engine, ADR 0010).
 
 ## Adding a provider
 Edit `config/providers.json`: `id`, `name`, `format` (`anthropic` | `openai`), `baseUrl`, `keyRef` (a name inside

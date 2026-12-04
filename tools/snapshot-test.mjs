@@ -38,5 +38,5 @@ else if (mode === 'after') {
   const changed = Object.keys(snap).filter((p) => p in before && before[p] !== snap[p]);
   console.log(`Added (${added.length}):`); added.forEach((p) => console.log('  + ' + p));
   console.log(`Changed (${changed.length}):`); changed.forEach((p) => console.log('  ~ ' + p));
-  console.log('\nExpect some noise from other apps. Look for anything named fieldstick, electron, claude, opencode, xterm.');
+  console.log('\nExpect some noise from other apps. Look for anything named fieldstick, electron, opencode, xterm.');
 }

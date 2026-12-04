@@ -24,13 +24,19 @@ export async function fetchModels(provider, key) {
   const headers = provider.format === 'anthropic'
     ? { 'x-api-key': key, authorization: `Bearer ${key}`, 'anthropic-version': '2023-06-01' }
     : { authorization: `Bearer ${key}` };
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+  // No redirects: a 3xx to another origin would carry the key with it.
+  const res = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   const body = await res.json();
   return (body.data ?? []).map((m) => m.id).filter(Boolean);
 }
 
 export const KEY_ENV = 'FIELDSTICK_API_KEY';
+
+// Each of these is checked with permission.assert on every call, so `ask` means an Approve/Deny card.
+// Covers the read, write/edit, glob, grep, shell, webfetch, websearch, subagent and skill tools.
+// Not `question` (needs a form the GUI does not have) and not `execute` (Code Mode: no per-call check).
+export const ASK_ACTIONS = ['read', 'edit', 'glob', 'grep', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'external_directory'];
 
 // Write the opencode config for one session (opencode v2 native provider shape).
 // The key is referenced by env var name only, so no secret lands on disk.
@@ -53,8 +59,13 @@ export function writeOpencodeConfig({ provider, model, runDir, sessionId }) {
       },
     },
     model: `${provider.id}/${model}`,
-    // Every tool call waits for Approve/Deny in the GUI.
-    permissions: [{ action: '*', resource: '*', effect: 'ask' }],
+    // Deny every tool, then re-enable only the permission actions that opencode v2.4.4 checks on each call.
+    // A tool that never calls permission.assert (Code Mode `execute` and the tools it reaches, such as
+    // worktree_create or automation.*) has no per-call check, so it must stay denied. Last match wins.
+    permissions: [
+      { action: '*', resource: '*', effect: 'deny' },
+      ...ASK_ACTIONS.map((action) => ({ action, resource: '*', effect: 'ask' })),
+    ],
   };
   const file = path.join(runDir, `opencode-${sessionId}.json`);
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2), { mode: 0o600 });

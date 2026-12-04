@@ -41,7 +41,7 @@
     },
     {
       "id": "local",
-      "name": "Offline model (llama-server on the stick)",
+      "name": "Local endpoint (localhost)",
       "format": "anthropic",
       "baseUrl": "http://127.0.0.1:8080",
       "models": [],

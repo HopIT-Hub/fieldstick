@@ -1,8 +1,9 @@
 // Host traces that app.setPath can't redirect. recordHostState() notes which candidate
 // paths already exist before launch; cleanupHostTraces() removes only the ones that
 // did not, so we never delete state that belongs to the host or to another app.
-// Call recordHostState(app) before app.ready and before redirectElectronPaths()
-// (it reads the host's XDG_* vars), and cleanupHostTraces() on app 'quit'.
+// Call recordHostState(app) before app.ready and before redirectElectronPaths() changes this
+// process's XDG_* vars, and cleanupHostTraces() on app 'quit'. On Linux, launch.sh already points
+// HOME/XDG at the stick, so the Linux candidates only matter for dev and direct launches.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ let recorded = null; // { domain, created: [paths absent at launch] }
 
 // macOS bundle id from our own Info.plist: CFBundleIdentifier of the packaged app,
 // com.github.Electron in dev. Both live at Contents/Info.plist next to MacOS/<exe>.
-export function bundleId() {
+function bundleId() {
   try {
     const info = path.resolve(path.dirname(process.execPath), '..', 'Info.plist');
     const id = execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', info], { encoding: 'utf8' }).trim();

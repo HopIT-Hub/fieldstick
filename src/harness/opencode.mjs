@@ -3,6 +3,7 @@
 // listens on 127.0.0.1 on a random port, and requires a random per-launch Basic-auth password.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { writeOpencodeConfig, KEY_ENV } from '../providers.mjs';
 
@@ -13,16 +14,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {object} o
  * @param {(name: string) => string} o.binLookup   resolves <stick>/bin/<os-arch>/<name>(.exe); PATH only in dev, throws otherwise
  * @param {(extra: object) => object} o.sessionEnv  main.mjs's env builder (stick HOME/XDG/TMP, host provider vars stripped)
- * @param {string} o.runDir    where per-session configs are written (deleted on close)
+ * @param {string} o.runDir    each session gets its own dir here (config, opencode data/state; deleted on close)
  * @param {string} o.workDir   the agent's working directory
  * @returns {import('./adapter.mjs').HarnessAdapter}
  */
 export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }) {
   const sessions = new Map();
   const listeners = new Set();
-  // Backstop if the app dies without dispose(): opencode exits on its own when its stdin closes,
-  // but only this process can remove the configs.
-  process.on('exit', () => { for (const s of sessions.values()) fs.rmSync(s.cfgFile, { force: true }); });
+  const dirs = new Map(); // session id -> { dir, proc }; from before the first write until the dir is removed
+  const removeDir = (id) => {
+    const d = dirs.get(id);
+    if (!d) return;
+    dirs.delete(id);
+    try { fs.rmSync(d.dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* best effort */ }
+  };
+  // Backstop if the app dies without dispose() (also covers a chat still starting): stop each opencode
+  // and remove its dir, which holds the session database and shell output (they can contain secrets).
+  process.on('exit', () => {
+    for (const [id, d] of dirs) { d.proc?.kill(); removeDir(id); }
+  });
   const emit = (ev) => { for (const cb of listeners) cb(ev); };
 
   function setState(s, state) {
@@ -134,23 +144,33 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
       const id = randomUUID();
       const bin = binLookup('opencode'); // may throw (no binary on a packaged stick): before any file is written
       fs.mkdirSync(workDir, { recursive: true });
-      const cfgFile = writeOpencodeConfig({ provider, model, runDir, sessionId: id });
+      const dir = path.join(runDir, `opencode-${id}`);
+      dirs.set(id, { dir });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const cfgFile = writeOpencodeConfig({ provider, model, runDir: dir, sessionId: id });
       const password = randomBytes(32).toString('base64url');
       const env = sessionEnv({
         OPENCODE_CONFIG: cfgFile,
         OPENCODE_PASSWORD: password, // --stdio removes it from the env that tools inherit
         [KEY_ENV]: key,
-        OPENCODE_DISABLE_PROJECT_CONFIG: '1', // a repo's opencode.json must not override the ask-for-everything rule
+        OPENCODE_DISABLE_PROJECT_CONFIG: '1', // a repo's opencode.json must not override the permission rules
         OPENCODE_DISABLE_MODELS_FETCH: '1', // no call to models.dev; our profile lists its models
         OPENCODE_DISABLE_AUTOUPDATE: '1', // never replace the binary on the stick
       });
+      // Set after sessionEnv, which forces the stick's XDG dirs. Per session, removed on close:
+      // data holds opencode.db and shell output; state holds pty state; the config dir is empty, so
+      // no plugin or opencode.json from the stick's global config dir loads. Cache (binaries) stays shared.
+      env.XDG_DATA_HOME = path.join(dir, 'data');
+      env.XDG_STATE_HOME = path.join(dir, 'state');
+      env.OPENCODE_CONFIG_DIR = path.join(dir, 'config');
       const { proc, url, stderrTail } = launch(bin, env);
+      dirs.get(id).proc = proc;
       const s = {
         info: { id, providerId: provider.id, model, title: `${provider.name} · ${model}`, state: 'new' },
-        proc, cfgFile, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(),
+        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(),
         auth: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`,
       };
-      const cleanup = () => fs.rmSync(cfgFile, { force: true });
+      const cleanup = () => removeDir(id);
       proc.on('exit', (code) => {
         cleanup();
         if (!s.closed) {
@@ -168,7 +188,8 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
         const created = await api(s, 'POST', '/api/session', { location: { directory: workDir } });
         s.ocSession = created.data.id;
       } catch (err) {
-        s.closed = true; s.abort.abort(); proc.kill(); cleanup();
+        s.closed = true; s.abort.abort(); proc.kill();
+        if (!proc.pid || proc.exitCode !== null || proc.signalCode !== null) cleanup(); // else the exit handler does it
         throw err;
       }
       sessions.set(id, s);

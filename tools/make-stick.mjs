@@ -36,7 +36,7 @@ if (!fs.statSync(stick, { throwIfNoEntry: false })?.isDirectory()) die(`--stick 
 if (fs.statSync(stick).dev === fs.statSync(path.dirname(stick)).dev) log(`warning: ${stick} is not a mount point; writing there anyway`);
 
 // --- Secret guard ---------------------------------------------------------------------------
-const FORBIDDEN_FILE = /(\.age$|^keys.*\.json$)/i;
+const FORBIDDEN_FILE = /(\.age$|^keys.*\.json$|^\.env)/i;
 function assertNoSecrets(src) {
   const bad = [];
   const walk = (p) => {
@@ -130,6 +130,12 @@ function findBuilds(root, staging) {
     const st = fs.lstatSync(p);
     if (st.isSymbolicLink()) return;
     if (st.isFile() && /\.zip$/i.test(p)) { const out = path.join(staging, String(n++)); unzip(p, out); return walk(out); }
+    if (st.isFile() && /\.(tar\.gz|tgz)$/i.test(p)) { // Linux CI artifact: tar keeps the exec bits
+      const out = path.join(staging, String(n++));
+      fs.mkdirSync(out, { recursive: true });
+      execFileSync('tar', ['-xzf', p, '-C', out], { stdio: 'inherit' });
+      return walk(out);
+    }
     if (!st.isDirectory()) return;
     const c = classify(p);
     if (c) return found.push(c);
