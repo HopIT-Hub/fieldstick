@@ -94,7 +94,7 @@ function filesUnder(dir) {
     const [cfgName] = fs.readdirSync(run).filter((f) => /^opencode-.*\.json$/.test(f));
     const cfgText = fs.readFileSync(path.join(run, cfgName), 'utf8');
     assert.ok(!cfgText.includes(key), 'config file contains the key');
-    assert.ok(cfgText.includes('{env:FIELDSTICK_API_KEY}'), 'config does not reference FIELDSTICK_API_KEY');
+    assert.deepEqual(JSON.parse(cfgText).providers.stub.env, ['FIELDSTICK_API_KEY'], 'config does not reference FIELDSTICK_API_KEY');
 
     step('config checked');
     // Round 1: Approve -> the tool runs and the final message renders.

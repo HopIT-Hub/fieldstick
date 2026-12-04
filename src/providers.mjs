@@ -45,8 +45,10 @@ export function writeOpencodeConfig({ provider, model, runDir, sessionId }) {
       [provider.id]: {
         name: provider.name,
         package: anthropic ? '@opencode/ai/providers/anthropic-compatible' : '@opencode/ai/providers/openai-compatible',
-        // anthropic-compatible appends /messages; openai-compatible appends /chat/completions.
-        settings: { baseURL: anthropic ? `${base}/v1` : base, apiKey: `{env:${KEY_ENV}}` },
+        // Credential by env var name. Not settings.apiKey "{env:...}": GET /api/config echoes that resolved.
+        env: [KEY_ENV],
+        // anthropic-compatible appends /messages (key as x-api-key); openai-compatible appends /chat/completions (Bearer).
+        settings: { baseURL: anthropic ? `${base}/v1` : base },
         models: Object.fromEntries([...new Set([model, ...(provider.models ?? [])])].map((m) => [m, { name: m }])),
       },
     },

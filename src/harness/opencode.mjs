@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * @param {object} o
- * @param {(name: string) => string} o.binLookup   resolves <stick>/bin/<os-arch>/<name>(.exe), PATH in dev
+ * @param {(name: string) => string} o.binLookup   resolves <stick>/bin/<os-arch>/<name>(.exe); PATH only in dev, throws otherwise
  * @param {(extra: object) => object} o.sessionEnv  main.mjs's env builder (stick HOME/XDG/TMP, host provider vars stripped)
  * @param {string} o.runDir    where per-session configs are written (deleted on close)
  * @param {string} o.workDir   the agent's working directory
@@ -80,7 +80,8 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
         const p = s.permissions.get(d.requestID);
         s.permissions.delete(d.requestID);
         if (p) tool(s, p.toolId, { status: d.reply === 'reject' ? 'denied' : 'running', permissionId: undefined });
-        if (s.info.state === 'waiting' && s.permissions.size === 0) setState(s, d.reply === 'reject' ? 'done' : 'working');
+        // Only the execution.* events end a turn (a reject ends it with execution.interrupted).
+        if (s.info.state === 'waiting' && s.permissions.size === 0) setState(s, 'working');
         break;
       }
       default: break;
@@ -108,8 +109,8 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
     }
   }
 
-  function launch(env) {
-    const proc = spawn(binLookup('opencode'), ['serve', '--stdio', '--hostname', '127.0.0.1', '--port', '0'],
+  function launch(bin, env) {
+    const proc = spawn(bin, ['serve', '--stdio', '--hostname', '127.0.0.1', '--port', '0'],
       { cwd: workDir, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let stderr = '';
     proc.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
@@ -131,6 +132,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
   return {
     async startSession({ provider, model, key }) {
       const id = randomUUID();
+      const bin = binLookup('opencode'); // may throw (no binary on a packaged stick): before any file is written
       fs.mkdirSync(workDir, { recursive: true });
       const cfgFile = writeOpencodeConfig({ provider, model, runDir, sessionId: id });
       const password = randomBytes(32).toString('base64url');
@@ -142,7 +144,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
         OPENCODE_DISABLE_MODELS_FETCH: '1', // no call to models.dev; our profile lists its models
         OPENCODE_DISABLE_AUTOUPDATE: '1', // never replace the binary on the stick
       });
-      const { proc, url, stderrTail } = launch(env);
+      const { proc, url, stderrTail } = launch(bin, env);
       const s = {
         info: { id, providerId: provider.id, model, title: `${provider.name} · ${model}`, state: 'new' },
         proc, cfgFile, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(),
