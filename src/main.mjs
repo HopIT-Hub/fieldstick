@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot.mjs';
+import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
 import { unlock } from './secrets.mjs';
 import { loadProviders, harnessesFor, fetchModels, buildSession } from './providers.mjs';
 
@@ -13,8 +14,10 @@ const pty = require('node-pty');
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // --- Everything below this line must keep host writes at zero. ---
+const hostState = recordHostState(app); // before redirectElectronPaths: it reads the host's XDG vars
 const paths = stickPaths(resolveStickRoot(app));
 redirectElectronPaths(app, paths);
+app.on('quit', () => cleanupHostTraces()); // 'quit' also fires after app.exit()
 const SMOKE = process.argv.includes('--smoke');
 
 let keys = null;          // decrypted keys, main process memory only
@@ -99,7 +102,7 @@ function registerIpc(win) {
 
 async function smoke() {
   // Headless check: paths land on the stick, a PTY spawns, env is redirected.
-  const report = { root: paths.root, electronPaths: {}, pty: null };
+  const report = { root: paths.root, electronPaths: {}, pty: null, hostState };
   for (const k of ['userData', 'sessionData', 'temp', 'logs', 'crashDumps']) report.electronPaths[k] = app.getPath(k);
   report.allOnStick = Object.values(report.electronPaths).every((v) => path.resolve(v).startsWith(paths.root));
   const out = await new Promise((resolve) => {
