@@ -10,6 +10,7 @@
     "smoke": "electron . --smoke",
     "make-secrets": "node tools/make-secrets.mjs",
     "snapshot": "node tools/snapshot-test.mjs",
+    "fetch-bins": "node tools/fetch-bins.mjs --stick dev-stick",
     "rebuild": "electron-rebuild -f -w node-pty"
   },
   "dependencies": {
