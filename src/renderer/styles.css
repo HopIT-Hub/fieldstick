@@ -12,7 +12,17 @@ input, select, button, textarea { background:var(--bg); color:var(--fg); border:
 input:focus, select:focus, textarea:focus { outline:1px solid var(--accent); }
 button { cursor:pointer; } button:hover:not(:disabled) { border-color:var(--accent); }
 button:disabled { opacity:.45; cursor:default; }
-#pass { flex:1; }
+#pass, #pass2 { flex:1; min-width:0; }
+.overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; z-index:10; }
+.card.wide { width:560px; max-height:85vh; overflow-y:auto; }
+.card .actions { display:flex; justify-content:flex-end; margin-top:12px; }
+.key-row { border-top:1px solid var(--line); padding:10px 0; }
+.key-row .key-head { display:flex; gap:10px; align-items:baseline; }
+.key-row .key-name { font-weight:600; }
+.key-row .key-state { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.key-row[data-set=true] .key-state { color:var(--ok); }
+.key-row form { margin-top:6px; }
+.key-row input { flex:1; min-width:0; }
 
 #main { display:flex; flex-direction:column; }
 header { display:flex; gap:12px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot.mjs';
 import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
-import { unlock } from './secrets.mjs';
+import { unlock, save } from './secrets.mjs';
 import { loadProviders, fetchModels } from './providers.mjs';
 import { createOpencodeAdapter } from './harness/opencode.mjs';
 
@@ -22,6 +22,7 @@ app.on('quit', () => cleanupHostTraces()); // 'quit' also fires after app.exit()
 const SMOKE = process.argv.includes('--smoke');
 
 let keys = null;          // decrypted keys, main process memory only
+let passphrase = null;    // kept while unlocked so the app can re-encrypt keys.age when a key changes
 const sessions = new Map(); // shell PTYs in the terminal drawer
 const harness = createOpencodeAdapter({ binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
 
@@ -72,14 +73,38 @@ function spawn(win, { cols = 100, rows = 30 }) {
 }
 
 function registerIpc(win) {
+  // Errors come back to the renderer as { ok: false, error }.
+  const call = (fn) => async (_e, ...args) => {
+    try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: String(err.message ?? err) }; }
+  };
   ipcMain.handle('app:info', () => ({
     root: paths.root, platform: process.platform, arch: process.arch,
     unlocked: keys !== null, hasSecrets: fs.existsSync(paths.secrets),
   }));
-  ipcMain.handle('secrets:unlock', async (_e, passphrase) => {
-    try { const r = await unlock(paths.secrets, passphrase); keys = r.keys; return { ok: true, names: Object.keys(keys), missing: r.missing }; }
+  ipcMain.handle('secrets:unlock', async (_e, pass) => {
+    if (!fs.existsSync(paths.secrets)) return { ok: false, error: 'no keys file on this stick yet' };
+    try { keys = await unlock(paths.secrets, pass); passphrase = pass; return { ok: true }; }
     catch (err) { const m = String(err.message ?? err); return { ok: false, error: /no identity matched/.test(m) ? 'wrong passphrase' : m }; }
   });
+  // First run: set the passphrase and write an empty keys.age. Never replaces an existing file.
+  ipcMain.handle('secrets:create', call(async (pass) => {
+    if (fs.existsSync(paths.secrets)) throw new Error('this stick already has a keys file; unlock it instead');
+    if (typeof pass !== 'string' || pass.length < 8) throw new Error('use at least 8 characters');
+    await save(paths.secrets, {}, pass);
+    keys = {}; passphrase = pass;
+  }));
+  // Key values only travel renderer -> main. Main reports which keyRefs are set, never the values.
+  ipcMain.handle('secrets:list', call(() => {
+    const refs = new Map();
+    for (const p of loadProviders(paths.config)) if (p.keyRef) (refs.get(p.keyRef) ?? refs.set(p.keyRef, []).get(p.keyRef)).push(p.name);
+    return [...refs].map(([keyRef, names]) => ({ keyRef, providers: names, set: Boolean(keys?.[keyRef]) }));
+  }));
+  ipcMain.handle('secrets:set', call((keyRef, value) => {
+    const v = typeof value === 'string' ? value.trim() : '';
+    if (!v || v.length > 4096 || /\s/.test(v)) throw new Error('paste the key on its own, without spaces or line breaks');
+    return writeKey(keyRef, v);
+  }));
+  ipcMain.handle('secrets:remove', call((keyRef) => writeKey(keyRef, undefined)));
   ipcMain.handle('providers:list', () => loadProviders(paths.config).map((p) => ({
     id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, models: p.models,
     defaultModel: p.defaultModel ?? p.models[0], hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
@@ -90,16 +115,13 @@ function registerIpc(win) {
     catch (err) { return { ok: false, error: String(err.message ?? err) }; }
   });
   ipcMain.handle('pty:start', (_e, { cols, rows }) => ({ ok: true, id: spawn(win, { cols, rows }) }));
-  // Chat sessions go through the harness adapter (ADR 0008). Errors come back as { ok: false, error }.
-  const call = (fn) => async (_e, ...args) => {
-    try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: String(err.message ?? err) }; }
-  };
+  // Chat sessions go through the harness adapter (ADR 0008).
   ipcMain.handle('chat:start', call(({ providerId, model }) => {
     const provider = loadProviders(paths.config).find((x) => x.id === providerId);
     if (!provider) throw new Error(`unknown provider ${providerId}`);
     if (!model) throw new Error('pick a model');
     const key = keys?.[provider.keyRef];
-    if (!key && provider.keyRef) throw new Error(`no key "${provider.keyRef}" in keys.age`);
+    if (!key && provider.keyRef) throw new Error(`no API key for ${provider.name}; add it under Keys`);
     return harness.startSession({ provider, model, key: key ?? 'none' });
   }));
   ipcMain.handle('chat:prompt', call((id, text) => harness.sendPrompt(id, text)));
@@ -110,6 +132,22 @@ function registerIpc(win) {
   ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
   ipcMain.on('pty:resize', (_e, id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   ipcMain.on('pty:kill', (_e, id) => sessions.get(id)?.kill());
+}
+
+// Only keyRefs named in providers.json, and only after this launch unlocked or created keys.age with its passphrase.
+let keyWrites = Promise.resolve(); // one save at a time, so two quick edits can't drop each other
+function writeKey(keyRef, value) {
+  const run = keyWrites.then(() => writeKeyNow(keyRef, value));
+  keyWrites = run.catch(() => {});
+  return run;
+}
+async function writeKeyNow(keyRef, value) {
+  if (passphrase === null || keys === null) throw new Error('unlock first');
+  if (!loadProviders(paths.config).some((p) => p.keyRef === keyRef)) throw new Error(`no provider uses the key name ${keyRef}`);
+  const next = { ...keys };
+  if (value === undefined) delete next[keyRef]; else next[keyRef] = value;
+  await save(paths.secrets, next, passphrase);
+  keys = next; // a changed key reaches new chats; running chats keep the key they started with
 }
 
 async function smoke() {
@@ -150,6 +188,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   for (const p of sessions.values()) p.kill();
   keys = null;
+  passphrase = null;
   harness.dispose().finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());

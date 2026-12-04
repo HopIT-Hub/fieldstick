@@ -7,7 +7,9 @@ Status: **prototype** (Skunkworks). Decisions in `docs/decisions/`, research in 
 FieldStick is a working name.
 
 ## What it does
-- Unlock screen: the passphrase decrypts `secrets/keys.age` into main-process memory only (ADR 0005).
+- First run asks for a passphrase. API keys are added, replaced and removed in the app (Keys button) and saved
+  encrypted in `secrets/keys.age`; later runs unlock them with the passphrase into main-process memory only
+  (ADR 0005, 0017). The app never shows a saved key again.
 - Chat GUI driven by opencode (ADR 0008): streaming replies, tool calls as cards with Approve and Deny,
   a sessions sidebar (working / waiting on you / done) and a terminal drawer with real shells.
 - Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).
@@ -48,8 +50,10 @@ npm run fetch-bins                      # opencode into dev-stick/bin (pinned, S
 npm run smoke                           # headless check: paths, PTY env, host-var stripping
 npm start                               # GUI against dev-stick/
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/opencode.spec.cjs   # GUI test, stub endpoint
+PLAYWRIGHT_PATH=<path to playwright> node tests/gui/keys.spec.cjs       # GUI test, in-app key management
 ```
-Create `dev-stick/secrets/keys.age` with `npm run make-secrets` (dummy keys for dev). It is git-ignored.
+`npm start` on a fresh `dev-stick/` asks for a passphrase; add dev keys under Keys. `dev-stick/secrets/` is git-ignored.
+`npm run make-secrets` still encrypts a keys.json in bulk (for scripted stick builds).
 Install the secret-scan hook once per clone: `sh tools/hooks/install.sh`.
 
 ## Building a stick
@@ -57,7 +61,8 @@ Install the secret-scan hook once per clone: `sh tools/hooks/install.sh`.
 2. `node tools/fetch-bins.mjs --stick <dir> --all` (or `--targets`) to stage opencode.
 3. `node tools/make-stick.mjs --stick <mounted exFAT stick> --artifacts <artifacts dir> --bins <dir>/bin`
    (assemble Mac builds on a Mac).
-4. Add `secrets/keys.age`: `node tools/make-secrets.mjs keys.json <stick>/secrets/keys.age`, then delete `keys.json`.
+4. Launch FieldStick from the stick, choose a passphrase, and paste the keys under Keys. Re-running step 3 to update
+   the app leaves `secrets/` as it is.
 
 Stick layout (ADR 0006): launchers at the root, `app/<os-arch>/`, `bin/<os-arch>/`, `config/providers.json`,
 `secrets/`, `home/`, `models/` (reserved for the 2stroke offline engine, ADR 0010).

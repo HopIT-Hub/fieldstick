@@ -20,17 +20,84 @@ function el(tag, cls, text) {
 async function init() {
   const info = await window.fs.info();
   $('root').textContent = `Stick: ${info.root} (${info.platform}-${info.arch})`;
-  if (!info.hasSecrets) $('unlock-msg').textContent = 'No secrets/keys.age on this stick. Unlock with an empty passphrase to use keyless providers and the terminal.';
+  const creating = !info.hasSecrets;
+  if (creating) {
+    $('unlock-intro').textContent = 'First run on this stick. Choose a passphrase (8+ characters). It encrypts the API keys you add next, and you type it each time you start FieldStick.';
+    $('pass2').classList.remove('hidden');
+    $('unlock-btn').textContent = 'Create';
+  }
   $('unlock-form').onsubmit = async (e) => {
     e.preventDefault();
-    const r = await window.fs.unlock($('pass').value);
-    $('pass').value = '';
-    if (!r.ok) { $('unlock-msg').textContent = `Unlock failed: ${r.error}`; return; }
+    const pass = $('pass').value;
+    if (creating && pass !== $('pass2').value) { $('unlock-msg').textContent = 'The passphrases differ.'; return; }
+    const r = creating ? await window.fs.keys.create(pass) : await window.fs.unlock(pass);
+    $('pass').value = ''; $('pass2').value = '';
+    if (!r.ok) { $('unlock-msg').textContent = `${creating ? 'Could not create' : 'Unlock failed'}: ${r.error}`; return; }
     $('unlock').classList.add('hidden');
     $('main').classList.remove('hidden');
     await loadProviders();
+    const k = await window.fs.keys.list();
+    if (k.ok && k.value.length && !k.value.some((x) => x.set)) await openKeys(); // nothing usable yet
   };
 }
+
+// --- API keys panel (ADR 0017). Values go to main once; only "set / not set" ever comes back. ---
+async function openKeys() {
+  $('keys').classList.remove('hidden');
+  $('keys-msg').textContent = '';
+  await renderKeys();
+}
+
+async function renderKeys() {
+  const r = await window.fs.keys.list();
+  if (!r.ok) { $('keys-msg').textContent = r.error; return; }
+  if (!r.value.length) { $('key-list').replaceChildren(el('p', 'muted', 'No provider in config/providers.json needs a key.')); return; }
+  $('key-list').replaceChildren(...r.value.map(keyRow));
+}
+
+function keyRow({ keyRef, providers: names, set }) {
+  const row = el('div', 'key-row');
+  row.dataset.set = String(set);
+  row.dataset.ref = keyRef;
+  const head = el('div', 'key-head');
+  head.append(el('span', 'key-name', names.join(', ')), el('span', 'key-state', set ? 'saved' : 'no key'));
+  const form = el('form');
+  const input = el('input');
+  input.type = 'password';
+  input.placeholder = set ? 'Paste a new key to replace it' : 'Paste the API key';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  const saveBtn = el('button', null, set ? 'Replace' : 'Save');
+  saveBtn.type = 'submit';
+  form.append(input, saveBtn);
+  if (set) {
+    const rm = el('button', null, 'Remove');
+    rm.type = 'button';
+    rm.onclick = () => change(window.fs.keys.remove(keyRef), `Removed the key for ${names.join(', ')}.`);
+    form.append(rm);
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const value = input.value;
+    input.value = '';
+    change(window.fs.keys.set(keyRef, value), `Saved the key for ${names.join(', ')}. New chats use it.`);
+  };
+  row.append(head, form);
+  return row;
+}
+
+async function change(pending, okText) {
+  const r = await pending;
+  $('keys-msg').textContent = r.ok ? okText : `Not saved: ${r.error}`;
+  await renderKeys();
+  // Refresh the "(no key)" labels without losing the user's provider and model choice.
+  const keep = $('provider').value, model = $('model').value;
+  await loadProviders();
+  if (providers.some((p) => p.id === keep)) { $('provider').value = keep; onProvider(); $('model').value = model; }
+}
+
+$('keys-btn').onclick = openKeys;
+$('keys-close').onclick = () => $('keys').classList.add('hidden');
 
 async function loadProviders() {
   providers = await window.fs.providers();

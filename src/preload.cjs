@@ -3,6 +3,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('fs', {
   info: () => ipcRenderer.invoke('app:info'),
   unlock: (pass) => ipcRenderer.invoke('secrets:unlock', pass),
+  // API keys (ADR 0017): values go in, only { keyRef, providers, set } comes back.
+  keys: {
+    create: (pass) => ipcRenderer.invoke('secrets:create', pass),
+    list: () => ipcRenderer.invoke('secrets:list'),
+    set: (keyRef, value) => ipcRenderer.invoke('secrets:set', keyRef, value),
+    remove: (keyRef) => ipcRenderer.invoke('secrets:remove', keyRef),
+  },
   providers: () => ipcRenderer.invoke('providers:list'),
   fetchModels: (id) => ipcRenderer.invoke('providers:fetchModels', id),
   // Chat sessions (harness adapter, ADR 0008). Each call resolves to { ok, value } or { ok: false, error }.

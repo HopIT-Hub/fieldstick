@@ -203,4 +203,4 @@ if (!fs.existsSync(providers)) {
 } else log('config/providers.json exists; left as is');
 // 5. macOS writes ._ AppleDouble sidecars onto exFAT; merge them back so the stick stays clean on Windows/Linux.
 if (process.platform === 'darwin') { try { execFileSync('dot_clean', ['-m', stick], { stdio: 'ignore' }); } catch { log('warning: dot_clean failed; ._ files may remain'); } }
-log('done. Add secrets/keys.age with: node tools/make-secrets.mjs keys.json', path.join(stick, 'secrets', 'keys.age'));
+log('done. Launch FieldStick from the stick to set a passphrase and add API keys (Keys button).');

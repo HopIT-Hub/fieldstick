@@ -12,9 +12,11 @@
     <div class="card">
       <h1>FieldStick</h1>
       <p id="root" class="muted"></p>
+      <p id="unlock-intro" class="muted"></p>
       <form id="unlock-form">
-        <input id="pass" type="password" placeholder="Passphrase for keys.age" autofocus>
-        <button type="submit">Unlock</button>
+        <input id="pass" type="password" placeholder="Passphrase" autofocus>
+        <input id="pass2" type="password" placeholder="Repeat passphrase" class="hidden">
+        <button id="unlock-btn" type="submit">Unlock</button>
       </form>
       <p id="unlock-msg" class="muted"></p>
     </div>
@@ -27,7 +29,8 @@
       <button id="refresh" title="Fetch the model list from the endpoint">↻</button>
       <button id="new-chat">New chat</button>
       <span id="status" class="muted"></span>
-      <button id="term-toggle" class="right" title="Show or hide the terminal drawer">Terminal</button>
+      <button id="keys-btn" class="right" title="Add or remove API keys">Keys</button>
+      <button id="term-toggle" title="Show or hide the terminal drawer">Terminal</button>
     </header>
     <div id="body">
       <aside id="sessions"></aside>
@@ -46,6 +49,16 @@
       <nav id="tabs"><button id="new-shell" title="New shell">+ Shell</button></nav>
       <div id="terms"></div>
     </section>
+  </section>
+
+  <section id="keys" class="overlay hidden">
+    <div class="card wide">
+      <h1>API keys</h1>
+      <p class="muted">Keys are encrypted on this stick with your passphrase. The app never shows a saved key again.</p>
+      <div id="key-list"></div>
+      <p id="keys-msg" class="muted"></p>
+      <div class="actions"><button id="keys-close">Done</button></div>
+    </div>
   </section>
 
   <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
