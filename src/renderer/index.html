@@ -25,12 +25,27 @@
       <label>Provider <select id="provider"></select></label>
       <label>Model <input id="model" list="models" spellcheck="false"><datalist id="models"></datalist></label>
       <button id="refresh" title="Fetch the model list from the endpoint">↻</button>
-      <label>Harness <select id="harness"></select></label>
-      <button id="new">New session</button>
+      <button id="new-chat">New chat</button>
       <span id="status" class="muted"></span>
+      <button id="term-toggle" class="right" title="Show or hide the terminal drawer">Terminal</button>
     </header>
-    <nav id="tabs"></nav>
-    <div id="terms"></div>
+    <div id="body">
+      <aside id="sessions"></aside>
+      <main id="chat">
+        <div id="messages"><p id="empty" class="muted">Pick a provider and model, then press New chat.</p></div>
+        <form id="composer">
+          <textarea id="prompt" rows="3" placeholder="Ask the agent… (Enter sends, Shift+Enter for a new line)" disabled></textarea>
+          <div class="actions">
+            <button id="send" type="submit" disabled>Send</button>
+            <button id="stop" type="button" disabled>Stop</button>
+          </div>
+        </form>
+      </main>
+    </div>
+    <section id="drawer" class="hidden">
+      <nav id="tabs"><button id="new-shell" title="New shell">+ Shell</button></nav>
+      <div id="terms"></div>
+    </section>
   </section>
 
   <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
