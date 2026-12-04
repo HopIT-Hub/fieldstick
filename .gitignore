@@ -1,0 +1,26 @@
+# Secrets: never commit, not even dummies
+*.age
+**/keys*.json
+.env*
+*.p12
+*.p8
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+
+# Stick runtime state, binaries and models
+dev-stick/home/
+dev-stick/secrets/
+dev-stick/bin/
+dev-stick/models/
+*.gguf
+
+# Build output and deps
+node_modules/
+out/
+dist/
+.DS_Store
+
+# Internal workflow notes (stay outside the repo)
+docs/hashbrown-buildout-prompt.md

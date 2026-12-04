@@ -1,0 +1,53 @@
+{
+  "_note": "Copy to <stick>/config/providers.json. keyRef names an entry in secrets/keys.age. Model IDs change often: leave models empty and press the refresh button, or type one in. format is 'anthropic' or 'openai'.",
+  "providers": [
+    {
+      "id": "kimi",
+      "name": "Kimi (Moonshot)",
+      "format": "anthropic",
+      "baseUrl": "https://api.moonshot.ai/anthropic",
+      "keyRef": "moonshot",
+      "models": [],
+      "_verify": "Confirm base URL and current model IDs at platform.kimi.com before relying on this."
+    },
+    {
+      "id": "kimi-us",
+      "name": "Kimi (US-hosted via OpenRouter)",
+      "format": "openai",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "keyRef": "openrouter",
+      "models": [],
+      "_verify": "Pin US providers in OpenRouter settings; check the Kimi model slug."
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic API",
+      "format": "anthropic",
+      "baseUrl": "https://api.anthropic.com",
+      "keyRef": "anthropic",
+      "claudeAuth": "api-key",
+      "models": [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-haiku-5-5"
+      ],
+      "smallModel": "claude-haiku-5-5"
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI API",
+      "format": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "keyRef": "openai",
+      "models": []
+    },
+    {
+      "id": "local",
+      "name": "Offline model (llama-server on the stick)",
+      "format": "anthropic",
+      "baseUrl": "http://127.0.0.1:8080",
+      "models": [],
+      "_note": "llama-server serves both /v1/messages (Anthropic) and /v1/chat/completions (OpenAI), so Claude Code and opencode both work offline."
+    }
+  ]
+}

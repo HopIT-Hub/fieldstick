@@ -1,0 +1,16 @@
+# Default gitleaks rules plus catch-alls for sk- style keys (Moonshot/Kimi, OpenAI, OpenRouter)
+# regardless of entropy, so even test-looking keys are blocked.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "sk-style-api-key"
+description = "sk- prefixed API key (Moonshot, OpenAI, OpenRouter, Anthropic)"
+regex = '''\bsk-[A-Za-z0-9_-]{16,}'''
+keywords = ["sk-"]
+
+[[rules]]
+id = "age-secret-key"
+description = "age identity"
+regex = '''AGE-SECRET-KEY-1[0-9A-Z]{58}'''
+keywords = ["age-secret-key"]

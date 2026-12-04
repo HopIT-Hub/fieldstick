@@ -1,0 +1,55 @@
+// Resolve the stick root and redirect every path Electron would write on the host.
+// Must run before app.ready.
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+
+export function resolveStickRoot(app) {
+  // Launchers set FIELDSTICK_ROOT. Fallback: two levels above the app bundle
+  // (stick/app/<os-arch>/...), then the dev-stick folder next to the source.
+  if (process.env.FIELDSTICK_ROOT) return path.resolve(process.env.FIELDSTICK_ROOT);
+  if (app.isPackaged) return path.resolve(path.dirname(process.execPath), '..', '..');
+  return path.resolve(app.getAppPath(), 'dev-stick');
+}
+
+export function platformKey() {
+  const p = { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platform] ?? process.platform;
+  return `${p}-${process.arch}`;
+}
+
+export function stickPaths(root) {
+  const home = path.join(root, 'home');
+  return {
+    root,
+    home,
+    electron: path.join(home, 'electron'),
+    tmp: path.join(home, 'tmp'),
+    run: path.join(home, 'run'),
+    logs: path.join(home, 'logs'),
+    claude: path.join(home, 'claude'),
+    xdgConfig: path.join(home, 'xdg', 'config'),
+    xdgData: path.join(home, 'xdg', 'data'),
+    xdgState: path.join(home, 'xdg', 'state'),
+    xdgCache: path.join(home, 'xdg', 'cache'),
+    bin: path.join(root, 'bin', platformKey()),
+    config: path.join(root, 'config'),
+    secrets: path.join(root, 'secrets', 'keys.age'),
+    models: path.join(root, 'models'),
+  };
+}
+
+export function redirectElectronPaths(app, p) {
+  for (const dir of [p.electron, p.tmp, p.run, p.logs, p.claude, p.xdgConfig, p.xdgData, p.xdgState, p.xdgCache]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  app.setPath('userData', p.electron);
+  app.setPath('sessionData', path.join(p.electron, 'session'));
+  app.setPath('temp', p.tmp);
+  app.setPath('logs', p.logs);
+  app.setPath('crashDumps', path.join(p.logs, 'crash'));
+  app.commandLine.appendSwitch('disk-cache-dir', path.join(p.electron, 'cache'));
+  // Our own process temp goes to the stick too.
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = p.tmp;
+}
+
+export function hostHome() { return os.homedir(); }

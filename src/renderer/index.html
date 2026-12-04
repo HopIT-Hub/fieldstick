@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>FieldStick</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section id="unlock" class="screen">
+    <div class="card">
+      <h1>FieldStick</h1>
+      <p id="root" class="muted"></p>
+      <form id="unlock-form">
+        <input id="pass" type="password" placeholder="Passphrase for keys.age" autofocus>
+        <button type="submit">Unlock</button>
+      </form>
+      <p id="unlock-msg" class="muted"></p>
+    </div>
+  </section>
+
+  <section id="main" class="screen hidden">
+    <header>
+      <label>Provider <select id="provider"></select></label>
+      <label>Model <input id="model" list="models" spellcheck="false"><datalist id="models"></datalist></label>
+      <button id="refresh" title="Fetch the model list from the endpoint">↻</button>
+      <label>Harness <select id="harness"></select></label>
+      <button id="new">New session</button>
+      <span id="status" class="muted"></span>
+    </header>
+    <nav id="tabs"></nav>
+    <div id="terms"></div>
+  </section>
+
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

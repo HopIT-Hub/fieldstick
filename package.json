@@ -1,0 +1,25 @@
+{
+  "name": "fieldstick",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Portable agent harness that runs straight off a USB stick",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "make-secrets": "node tools/make-secrets.mjs",
+    "snapshot": "node tools/snapshot-test.mjs",
+    "rebuild": "electron-rebuild -f -w node-pty"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "age-encryption": "^0.3.1",
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "electron": "^45.6.0"
+  }
+}

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Block commits that contain secrets. Installed by tools/hooks/install.sh.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not installed (brew install gitleaks). Commit blocked." >&2
+  exit 1
+fi
+exec gitleaks protect --staged --redact --no-banner --config "$(git rev-parse --show-toplevel)/.gitleaks.toml"
