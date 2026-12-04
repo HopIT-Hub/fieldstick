@@ -1,13 +1,26 @@
 /* global Terminal, FitAddon */
+// Chat GUI over the harness adapter (ADR 0008) plus a terminal drawer of plain shells.
+// Agent output is untrusted: it only ever goes into textContent, never innerHTML.
 const $ = (id) => document.getElementById(id);
-const tabs = new Map(); // id -> { term, fit, el, tab }
+const STATE_LABEL = { new: 'new', working: 'working', waiting: 'waiting on you', done: 'done' };
+const TOOL_LABEL = { pending: 'preparing', called: 'requested', asking: 'needs approval', running: 'running', done: 'done', failed: 'failed', denied: 'denied' };
+
 let providers = [];
+const chats = new Map(); // sessionId -> { info, item, pane, texts: Map, tools: Map, ended }
 let active = null;
 
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// --- unlock + provider/model pickers ---
 async function init() {
   const info = await window.fs.info();
   $('root').textContent = `Stick: ${info.root} (${info.platform}-${info.arch})`;
-  if (!info.hasSecrets) $('unlock-msg').textContent = 'No secrets/keys.age on this stick. Unlock with an empty passphrase to use shell only.';
+  if (!info.hasSecrets) $('unlock-msg').textContent = 'No secrets/keys.age on this stick. Unlock with an empty passphrase to use keyless providers and the terminal.';
   $('unlock-form').onsubmit = async (e) => {
     e.preventDefault();
     const r = await window.fs.unlock($('pass').value);
@@ -22,29 +35,23 @@ async function init() {
 async function loadProviders() {
   providers = await window.fs.providers();
   const sel = $('provider');
-  sel.innerHTML = providers.map((p) => `<option value="${p.id}">${p.name}${p.hasKey ? '' : ' (no key)'}</option>`).join('');
+  sel.replaceChildren(...providers.map((p) => { const o = el('option', null, `${p.name}${p.hasKey ? '' : ' (no key)'}`); o.value = p.id; return o; }));
   sel.onchange = onProvider;
   onProvider();
-  if (!providers.length) setHarness(['shell']);
+  if (!providers.length) $('status').textContent = 'No providers in config/providers.json.';
 }
 
-function current() { return providers.find((p) => p.id === $('provider').value); }
+const current = () => providers.find((p) => p.id === $('provider').value);
 
 function setModels(list, preferred) {
-  $('models').innerHTML = list.map((m) => `<option value="${m}">`).join('');
+  $('models').replaceChildren(...list.map((m) => { const o = el('option'); o.value = m; return o; }));
   $('model').value = preferred ?? list[0] ?? '';
-}
-
-function setHarness(list) {
-  $('harness').innerHTML = [...list, 'shell'].filter((v, i, a) => a.indexOf(v) === i)
-    .map((h) => `<option value="${h}">${{ claude: 'Claude Code', opencode: 'opencode', shell: 'Shell only' }[h]}</option>`).join('');
 }
 
 function onProvider() {
   const p = current();
   if (!p) return;
   setModels(p.models, p.defaultModel);
-  setHarness(p.harnesses);
   $('status').textContent = `${p.format} · ${p.baseUrl}`;
 }
 
@@ -57,46 +64,187 @@ $('refresh').onclick = async () => {
   $('status').textContent = `${r.models.length} models from ${p.baseUrl}`;
 };
 
-$('new').onclick = async () => {
-  const p = current();
-  const harness = $('harness').value;
+// --- chat sessions ---
+$('new-chat').onclick = async () => {
+  const p = current(); if (!p) return;
+  $('new-chat').disabled = true;
+  $('status').textContent = 'Starting opencode…';
+  const r = await window.fs.chat.start({ providerId: p.id, model: $('model').value.trim() });
+  $('new-chat').disabled = false;
+  if (!r.ok) { $('status').textContent = `Could not start: ${r.error}`; return; }
+  $('status').textContent = `${p.format} · ${p.baseUrl}`;
+  addChat(r.value);
+  select(r.value.id);
+  $('prompt').focus();
+};
+
+function addChat(info) {
+  const item = el('div', 'session');
+  item.dataset.id = info.id;
+  item.append(el('span', 'title', info.title), el('span', 'state'));
+  item.onclick = () => select(info.id);
+  $('sessions').prepend(item);
+  const pane = el('div', 'pane hidden');
+  $('messages').append(pane);
+  chats.set(info.id, { info, item, pane, texts: new Map(), tools: new Map(), ended: false });
+  setState(info.id, info.state);
+}
+
+function select(id) {
+  active = id;
+  $('empty').classList.add('hidden');
+  for (const [cid, c] of chats) { c.pane.classList.toggle('hidden', cid !== id); c.item.classList.toggle('active', cid === id); }
+  updateComposer();
+}
+
+function setState(id, state) {
+  const c = chats.get(id); if (!c) return;
+  c.info.state = state;
+  c.item.dataset.state = state;
+  c.item.querySelector('.state').textContent = STATE_LABEL[state] ?? state;
+  if (id === active) updateComposer();
+}
+
+function updateComposer() {
+  const c = chats.get(active);
+  const live = Boolean(c && !c.ended);
+  $('prompt').disabled = !live;
+  $('send').disabled = !live || c.info.state === 'working' || c.info.state === 'waiting';
+  $('stop').disabled = !live || !(c.info.state === 'working' || c.info.state === 'waiting');
+}
+
+function append(c, node) {
+  c.pane.append(node);
+  if (c.pane === document.querySelector('.pane:not(.hidden)')) $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+$('composer').onsubmit = async (e) => {
+  e.preventDefault();
+  const c = chats.get(active);
+  const text = $('prompt').value.trim();
+  if (!c || !text) return;
+  $('prompt').value = '';
+  append(c, el('div', 'msg user', text));
+  setState(active, 'working');
+  const r = await window.fs.chat.prompt(active, text);
+  if (!r.ok) { append(c, el('div', 'msg error', r.error)); setState(active, 'done'); }
+};
+$('prompt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); } };
+$('stop').onclick = () => { if (active) window.fs.chat.abort(active); };
+
+function toolCard(c, ev) {
+  let card = c.tools.get(ev.toolId);
+  if (!card) {
+    card = el('div', 'tool-card');
+    card.dataset.toolId = ev.toolId;
+    const head = el('div', 'tool-head');
+    head.append(el('span', 'tool-name'), el('span', 'tool-status'));
+    const actions = el('div', 'tool-actions');
+    const approve = el('button', 'approve', 'Approve');
+    const deny = el('button', 'deny', 'Deny');
+    approve.onclick = () => decide(c, card, 'approve');
+    deny.onclick = () => decide(c, card, 'deny');
+    actions.append(approve, deny);
+    card.append(head, el('pre', 'tool-args'), actions, el('pre', 'tool-output'));
+    c.tools.set(ev.toolId, card);
+    append(c, card);
+  }
+  return card;
+}
+
+async function decide(c, card, verdict) {
+  const permissionId = card.dataset.permissionId;
+  if (!permissionId) return;
+  for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = true;
+  const r = await window.fs.chat[verdict](c.info.id, permissionId);
+  if (!r.ok) { for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false; append(c, el('div', 'msg error', r.error)); }
+}
+
+function renderTool(c, ev) {
+  const card = toolCard(c, ev);
+  card.dataset.status = ev.status;
+  card.querySelector('.tool-name').textContent = ev.name ?? 'tool';
+  card.querySelector('.tool-status').textContent = TOOL_LABEL[ev.status] ?? ev.status;
+  const args = ev.input ?? (ev.resources ? { [ev.action ?? 'resources']: ev.resources } : undefined);
+  if (args) card.querySelector('.tool-args').textContent = JSON.stringify(args, null, 2);
+  if (ev.status === 'asking' && ev.permissionId) {
+    card.dataset.permissionId = ev.permissionId;
+    for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false;
+  } else {
+    delete card.dataset.permissionId;
+  }
+  const out = ev.output ?? ev.error;
+  if (out) card.querySelector('.tool-output').textContent = out;
+}
+
+window.fs.chat.onEvent((ev) => {
+  const c = chats.get(ev.sessionId); if (!c) return;
+  switch (ev.kind) {
+    case 'state': setState(ev.sessionId, ev.state); break;
+    case 'title': c.info.title = ev.title; c.item.querySelector('.title').textContent = ev.title; break;
+    case 'text':
+    case 'text-end': {
+      let m = c.texts.get(ev.messageId);
+      if (!m) { m = el('div', 'msg assistant'); c.texts.set(ev.messageId, m); append(c, m); }
+      if (ev.kind === 'text') m.textContent += ev.delta; else m.textContent = ev.text;
+      break;
+    }
+    case 'tool': renderTool(c, ev); break;
+    case 'error': append(c, el('div', 'msg error', ev.message)); break;
+    case 'exit': c.ended = true; append(c, el('div', 'msg error', ev.message)); updateComposer(); break;
+    default: break;
+  }
+});
+
+// --- terminal drawer: plain shells (the existing PTY IPC) ---
+const shells = new Map(); // id -> { term, fit, el, tab }
+let activeShell = null;
+
+$('term-toggle').onclick = () => {
+  const open = $('drawer').classList.toggle('hidden') === false;
+  if (open && !shells.size) newShell(); else if (open) fitShell();
+};
+$('new-shell').onclick = () => newShell();
+
+async function newShell() {
   const term = new Terminal({ fontFamily: '"FieldStick Mono", Menlo, Consolas, monospace', fontSize: 13, cursorBlink: true,
     theme: { background: '#14161a', foreground: '#e6e6e6' } });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
-  const el = document.createElement('div');
-  el.className = 'term';
-  $('terms').appendChild(el);
-  term.open(el);
+  const box = el('div', 'term');
+  $('terms').append(box);
+  term.open(box);
   fit.fit();
-  const r = await window.fs.start({ providerId: p?.id, model: $('model').value, harness, cols: term.cols, rows: term.rows });
-  if (!r.ok) { el.remove(); term.dispose(); $('status').textContent = r.error; return; }
-  const tab = document.createElement('div');
-  tab.className = 'tab';
-  tab.innerHTML = `<span>${harness === 'shell' ? 'shell' : `${p.name} · ${$('model').value}`}</span><span class="x">×</span>`;
-  tab.onclick = () => activate(r.id);
-  tab.querySelector('.x').onclick = (e) => { e.stopPropagation(); close(r.id); };
-  $('tabs').appendChild(tab);
-  term.onData((d) => window.fs.write(r.id, d));
-  term.onResize(({ cols, rows }) => window.fs.resize(r.id, cols, rows));
-  tabs.set(r.id, { term, fit, el, tab });
-  activate(r.id);
-};
-
-function activate(id) {
-  active = id;
-  for (const [tid, t] of tabs) { const on = tid === id; t.el.classList.toggle('hidden', !on); t.tab.classList.toggle('active', on); }
-  const t = tabs.get(id); if (t) { t.fit.fit(); t.term.focus(); }
+  const r = await window.fs.pty.start({ cols: term.cols, rows: term.rows });
+  if (!r.ok) { box.remove(); term.dispose(); return; }
+  const tab = el('div', 'tab');
+  const x = el('span', 'x', '×');
+  tab.append(el('span', null, 'shell'), x);
+  tab.onclick = () => activateShell(r.id);
+  x.onclick = (e) => { e.stopPropagation(); closeShell(r.id); };
+  $('tabs').insertBefore(tab, $('new-shell'));
+  term.onData((d) => window.fs.pty.write(r.id, d));
+  term.onResize(({ cols, rows }) => window.fs.pty.resize(r.id, cols, rows));
+  shells.set(r.id, { term, fit, el: box, tab });
+  activateShell(r.id);
 }
 
-function close(id) {
-  const t = tabs.get(id); if (!t) return;
-  window.fs.kill(id); t.term.dispose(); t.el.remove(); t.tab.remove(); tabs.delete(id);
-  const next = [...tabs.keys()].pop(); if (next) activate(next);
+function activateShell(id) {
+  activeShell = id;
+  for (const [sid, s] of shells) { const on = sid === id; s.el.classList.toggle('hidden', !on); s.tab.classList.toggle('active', on); }
+  fitShell();
 }
 
-window.fs.onData((id, d) => tabs.get(id)?.term.write(d));
-window.fs.onExit((id) => tabs.get(id)?.tab.classList.add('exited'));
-window.addEventListener('resize', () => { if (active) tabs.get(active)?.fit.fit(); });
+function fitShell() { const s = shells.get(activeShell); if (s) { s.fit.fit(); s.term.focus(); } }
+
+function closeShell(id) {
+  const s = shells.get(id); if (!s) return;
+  window.fs.pty.kill(id); s.term.dispose(); s.el.remove(); s.tab.remove(); shells.delete(id);
+  const next = [...shells.keys()].pop(); if (next) activateShell(next);
+}
+
+window.fs.pty.onData((id, d) => shells.get(id)?.term.write(d));
+window.fs.pty.onExit((id) => shells.get(id)?.tab.classList.add('exited'));
+window.addEventListener('resize', () => { if (!$('drawer').classList.contains('hidden')) fitShell(); });
 
 init();
