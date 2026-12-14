@@ -141,6 +141,33 @@ function filesUnder(dir) {
     assert.ok(!fs.existsSync(path.join(work, 'denied.txt')), 'denied tool ran');
 
     step('denied: tool did not run');
+    // A provider error is shown once, not once per step and again for the run.
+    await w.fill('#prompt', 'please fail:auth');
+    await w.click('#send');
+    await w.locator('.pane:not(.hidden) .msg.error', { hasText: 'stub: the API key is invalid' }).first().waitFor({ timeout: 30000 });
+    await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
+    await new Promise((r) => setTimeout(r, 1500)); // let any duplicate event arrive
+    assert.equal(await w.locator('.pane:not(.hidden) .msg.error').count(), 1, 'provider error shown more than once');
+
+    step('provider error shown once');
+    // Changing the key tells open chats that they still use the old one.
+    await w.click('#keys-btn');
+    await w.fill('.key-row[data-ref=stub] input', `${key}-replaced`);
+    await w.click('.key-row[data-ref=stub] button[type=submit]');
+    await w.waitForSelector('.key-row[data-ref=stub][data-set=true]');
+    await w.click('#keys-close');
+    await w.locator('.pane:not(.hidden) .msg.notice', { hasText: 'still uses the old key' }).waitFor({ timeout: 5000 });
+
+    step('key change notice shown');
+    // Closing a chat stops its opencode and deletes its files.
+    await w.click('.session.active .close');
+    await w.waitForSelector('.session', { state: 'detached', timeout: 10000 });
+    for (let i = 0; i < 50 && alive(ocPid); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(!alive(ocPid), 'opencode still running after the chat was closed');
+    assert.ok(!fs.existsSync(sessDir), 'session dir left behind after the chat was closed');
+    assert.ok(await w.$eval('#empty', (e) => !e.classList.contains('hidden')), 'empty state not shown');
+
+    step('chat closed: process stopped, files deleted');
     // Terminal drawer still hosts a real shell.
     await w.click('#term-toggle');
     await w.waitForSelector('#drawer:not(.hidden) .term .xterm', { timeout: 10000 });

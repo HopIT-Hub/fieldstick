@@ -11,7 +11,8 @@ FieldStick is a working name.
   encrypted in `secrets/keys.age`; later runs unlock them with the passphrase into main-process memory only
   (ADR 0005, 0017). The app never shows a saved key again.
 - Chat GUI driven by opencode (ADR 0008): streaming replies, tool calls as cards with Approve and Deny,
-  a sessions sidebar (working / waiting on you / done) and a terminal drawer with real shells.
+  a sessions sidebar (working / waiting on you / done; × closes a chat and deletes its history) and a terminal
+  drawer with real shells.
 - Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).
   Model lists can be typed or fetched live (↻).
 - Each chat runs its own `opencode serve` from the stick, bound to 127.0.0.1 on a random port, behind a random

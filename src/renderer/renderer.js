@@ -73,22 +73,29 @@ function keyRow({ keyRef, providers: names, set }) {
   if (set) {
     const rm = el('button', null, 'Remove');
     rm.type = 'button';
-    rm.onclick = () => change(window.fs.keys.remove(keyRef), `Removed the key for ${names.join(', ')}.`);
+    rm.onclick = () => change(window.fs.keys.remove(keyRef), `Removed the key for ${names.join(', ')}.`, keyRef);
     form.append(rm);
   }
   form.onsubmit = (e) => {
     e.preventDefault();
     const value = input.value;
     input.value = '';
-    change(window.fs.keys.set(keyRef, value), `Saved the key for ${names.join(', ')}. New chats use it.`);
+    change(window.fs.keys.set(keyRef, value), `Saved the key for ${names.join(', ')}. New chats use it.`, keyRef);
   };
   row.append(head, form);
   return row;
 }
 
-async function change(pending, okText) {
+async function change(pending, okText, keyRef) {
   const r = await pending;
   $('keys-msg').textContent = r.ok ? okText : `Not saved: ${r.error}`;
+  if (r.ok) {
+    // Open chats keep the key they started with; say so where it matters.
+    for (const c of chats.values()) {
+      if (c.ended || providers.find((p) => p.id === c.info.providerId)?.keyRef !== keyRef) continue;
+      append(c, el('div', 'msg notice', 'The API key for this provider changed. This chat still uses the old key: start a New chat to use the new one.'));
+    }
+  }
   await renderKeys();
   // Refresh the "(no key)" labels without losing the user's provider and model choice.
   const keep = $('provider').value, model = $('model').value;
@@ -150,13 +157,32 @@ $('new-chat').onclick = async () => {
 function addChat(info) {
   const item = el('div', 'session');
   item.dataset.id = info.id;
-  item.append(el('span', 'title', info.title), el('span', 'state'));
+  const x = el('button', 'close', '×');
+  x.title = 'Close chat (stops it and deletes its history)';
+  x.onclick = (e) => { e.stopPropagation(); closeChat(info.id); };
+  item.append(el('span', 'title', info.title), el('span', 'state'), x);
   item.onclick = () => select(info.id);
   $('sessions').prepend(item);
   const pane = el('div', 'pane hidden');
   $('messages').append(pane);
   chats.set(info.id, { info, item, pane, texts: new Map(), tools: new Map(), ended: false });
   setState(info.id, info.state);
+}
+
+async function closeChat(id) {
+  const c = chats.get(id); if (!c) return;
+  const busy = !c.ended && (c.info.state === 'working' || c.info.state === 'waiting');
+  if (busy && !confirm('This chat is still running. Stop it and delete its history?')) return;
+  const r = await window.fs.chat.close(id);
+  if (!r.ok) { append(c, el('div', 'msg error', `Could not close: ${r.error}`)); return; }
+  chats.delete(id);
+  c.item.remove();
+  c.pane.remove();
+  if (active === id) {
+    active = null;
+    const next = [...chats.keys()].pop(); // the newest remaining chat (top of the sidebar)
+    if (next) select(next); else { $('empty').classList.remove('hidden'); updateComposer(); }
+  }
 }
 
 function select(id) {

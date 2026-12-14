@@ -35,7 +35,11 @@ header .right { margin-left:auto; }
 .session { padding:8px; border-radius:5px; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
 .session:hover { background:var(--bg); }
 .session.active { background:var(--bg); outline:1px solid var(--line); }
-.session .title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.session { position:relative; }
+.session .title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:18px; }
+.session .close { position:absolute; top:5px; right:5px; padding:0 6px; border:none; background:none; color:var(--muted); opacity:0; font-size:15px; line-height:1.2; }
+.session:hover .close, .session.active .close { opacity:1; }
+.session .close:hover { color:var(--bad); }
 .session .state { font-size:11px; color:var(--muted); }
 .session .state::before { content:'●'; margin-right:5px; }
 .session[data-state=working] .state::before { color:var(--accent); }
@@ -51,6 +55,7 @@ header .right { margin-left:auto; }
 .msg.user { align-self:flex-end; background:#22364f; }
 .msg.assistant { align-self:flex-start; background:var(--panel); border:1px solid var(--line); }
 .msg.error { align-self:stretch; color:var(--bad); border:1px solid var(--bad); }
+.msg.notice { align-self:stretch; color:var(--warn); border:1px dashed var(--warn); }
 
 .tool-card { align-self:stretch; border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:6px; padding:8px 10px; background:#181b20; }
 .tool-card[data-status=asking] { border-left-color:var(--warn); }

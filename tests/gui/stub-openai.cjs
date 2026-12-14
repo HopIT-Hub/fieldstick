@@ -55,6 +55,12 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url.endsWith('/chat/completions')) {
       const body = JSON.parse(raw || '{}');
       log.push({ auth: req.headers.authorization, body });
+      // "fail:auth" in the latest user message: answer like a provider that rejects the key.
+      const lastUser = contentOf([...(body.messages ?? [])].reverse().find((m) => m.role === 'user') ?? {});
+      if ((body.tools ?? []).length && lastUser.includes('fail:auth')) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: { message: 'stub: the API key is invalid', type: 'invalid_authentication_error' } }));
+      }
       return sse(res, reply(body));
     }
     res.writeHead(404); res.end();

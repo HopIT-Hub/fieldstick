@@ -59,20 +59,27 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
     return text ? JSON.parse(text) : null;
   }
 
+  function error(s, message) {
+    if (message === s.lastError) return;
+    s.lastError = message;
+    emit({ kind: 'error', sessionId: s.info.id, message });
+  }
+
   function handle(s, e) {
     const d = e.data ?? {};
     const root = d.sessionID === s.ocSession;
     const id = s.info.id;
     switch (e.type) {
       case 'server.connected': s.connected(); break;
-      case 'session.execution.started': if (root) setState(s, 'working'); break;
-      case 'session.execution.failed': if (root) emit({ kind: 'error', sessionId: id, message: d.error?.message ?? 'execution failed' }); // falls through
+      case 'session.execution.started': if (root) { s.lastError = null; setState(s, 'working'); } break;
+      // A failed step also fails the run with the same error: show it once.
+      case 'session.execution.failed': if (root) error(s, d.error?.message ?? 'execution failed'); // falls through
       case 'session.execution.succeeded':
       case 'session.execution.interrupted': if (root) setState(s, 'done'); break;
       case 'session.renamed': if (root) { s.info.title = d.title; emit({ kind: 'title', sessionId: id, title: d.title }); } break;
       case 'session.text.delta': if (root) emit({ kind: 'text', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, delta: d.delta }); break;
       case 'session.text.ended': if (root) emit({ kind: 'text-end', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, text: d.text }); break;
-      case 'session.step.failed': if (d.error && d.error.type !== 'aborted') emit({ kind: 'error', sessionId: id, message: d.error.message }); break;
+      case 'session.step.failed': if (d.error && d.error.type !== 'aborted') error(s, d.error.message); break;
       case 'session.tool.input.started': tool(s, d.id, { name: d.name, status: 'pending' }); break;
       case 'session.tool.called': tool(s, d.id, { input: d.input, status: 'called' }); break;
       case 'session.tool.success':

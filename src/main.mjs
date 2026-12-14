@@ -107,7 +107,7 @@ function registerIpc(win) {
   ipcMain.handle('secrets:remove', call((keyRef) => writeKey(keyRef, undefined)));
   ipcMain.handle('providers:list', () => loadProviders(paths.config).map((p) => ({
     id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, models: p.models,
-    defaultModel: p.defaultModel ?? p.models[0], listModels: p.listModels !== false, hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
+    defaultModel: p.defaultModel ?? p.models[0], keyRef: p.keyRef ?? null, listModels: p.listModels !== false, hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
   })));
   ipcMain.handle('providers:fetchModels', async (_e, id) => {
     const p = loadProviders(paths.config).find((x) => x.id === id);
@@ -128,6 +128,7 @@ function registerIpc(win) {
   ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
   ipcMain.handle('chat:deny', call((id, permissionId) => harness.deny(id, permissionId)));
   ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
+  ipcMain.handle('chat:close', call((id) => harness.closeSession(id))); // stops opencode and deletes the chat's files
   harness.onEvent((ev) => { if (!win.isDestroyed()) win.webContents.send('chat:event', ev); });
   ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
   ipcMain.on('pty:resize', (_e, id, cols, rows) => sessions.get(id)?.resize(cols, rows));

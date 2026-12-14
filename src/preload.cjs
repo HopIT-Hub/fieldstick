@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('fs', {
     approve: (id, permissionId) => ipcRenderer.invoke('chat:approve', id, permissionId),
     deny: (id, permissionId) => ipcRenderer.invoke('chat:deny', id, permissionId),
     abort: (id) => ipcRenderer.invoke('chat:abort', id),
+    close: (id) => ipcRenderer.invoke('chat:close', id),
     onEvent: (cb) => ipcRenderer.on('chat:event', (_e, ev) => cb(ev)),
   },
   // Terminal drawer: plain shells on a PTY.
