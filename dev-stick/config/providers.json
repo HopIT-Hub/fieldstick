@@ -13,24 +13,6 @@
       "_verify": "Kimi Code membership key (kimi.com/code), not a Moonshot platform key. China region: https://api.kimi.com/coding/v1."
     },
     {
-      "id": "kimi",
-      "name": "Kimi (Moonshot pay-per-use)",
-      "format": "openai",
-      "baseUrl": "https://api.moonshot.ai/v1",
-      "keyRef": "moonshot",
-      "models": [],
-      "_verify": "Moonshot's OpenAI-compatible endpoint (Bearer auth). Confirm current model IDs at platform.kimi.com."
-    },
-    {
-      "id": "kimi-us",
-      "name": "Kimi (US-hosted via OpenRouter)",
-      "format": "openai",
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "keyRef": "openrouter",
-      "models": [],
-      "_verify": "Pin US providers in OpenRouter settings; check the Kimi model slug."
-    },
-    {
       "id": "anthropic",
       "name": "Anthropic API",
       "format": "anthropic",

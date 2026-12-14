@@ -1,6 +1,6 @@
 # 0016 — Kimi via Moonshot's OpenAI-compatible endpoint
 
-- **Status:** proposed
+- **Status:** superseded by 0018
 - **Date:** 2026-12-04
 - **Decider(s):** Matt + Claude
 

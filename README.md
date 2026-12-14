@@ -74,5 +74,6 @@ Edit `config/providers.json`: `id`, `name`, `format` (`anthropic` | `openai`), `
 ## Security notes
 - Keys are in the env of the opencode process and its tools while a chat runs.
 - Put spending caps and usage alerts on every key. Rotate if a stick goes missing.
-- Kimi via Moonshot sends customer data to a China-based provider; use the US-hosted profile for sensitive clients.
+- Kimi Code sends customer data to Moonshot AI, a China-based provider. For sensitive clients, add a US-hosted
+  profile (for example OpenRouter with US providers pinned) to `config/providers.json`.
 - The repo is private. A gitleaks pre-commit hook and a CI scan block keys; `*.age`, keys files and certificates are git-ignored.
