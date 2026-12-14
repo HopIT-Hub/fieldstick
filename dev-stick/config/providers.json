@@ -2,8 +2,19 @@
   "_note": "Copy to <stick>/config/providers.json. keyRef names an entry in secrets/keys.age. Model IDs change often: leave models empty and press the refresh button, or type one in. format is 'anthropic' or 'openai'.",
   "providers": [
     {
+      "id": "kimi-code",
+      "name": "Kimi Code (subscription)",
+      "format": "openai",
+      "baseUrl": "https://api.kimi.ai/coding/v1",
+      "keyRef": "kimi-code",
+      "models": [
+        "kimi-for-coding"
+      ],
+      "_verify": "Kimi Code membership key (kimi.com/code), not a Moonshot platform key. China region: https://api.kimi.com/coding/v1."
+    },
+    {
       "id": "kimi",
-      "name": "Kimi (Moonshot)",
+      "name": "Kimi (Moonshot pay-per-use)",
       "format": "openai",
       "baseUrl": "https://api.moonshot.ai/v1",
       "keyRef": "moonshot",
