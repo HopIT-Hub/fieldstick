@@ -1,6 +1,6 @@
 # 0011 — Private repo under HopIT-Hub, gitleaks on every commit, CI with no secrets
 
-- **Status:** proposed
+- **Status:** superseded by 0019
 - **Date:** 2026-12-04
 - **Decider(s):** Matt (+ Claude, drafted)
 

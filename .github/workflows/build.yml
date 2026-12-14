@@ -30,6 +30,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -59,3 +61,4 @@ jobs:
           name: fieldstick-${{ matrix.key }}
           path: ${{ matrix.out }}
           if-no-files-found: error
+          retention-days: 14

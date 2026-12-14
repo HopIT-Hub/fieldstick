@@ -77,4 +77,8 @@ endpoints without a model list (Kimi Code).
 - Put spending caps and usage alerts on every key. Rotate if a stick goes missing.
 - Kimi Code sends customer data to Moonshot AI, a China-based provider. For sensitive clients, add a US-hosted
   profile (for example OpenRouter with US providers pinned) to `config/providers.json`.
-- The repo is private. A gitleaks pre-commit hook and a CI scan block keys; `*.age`, keys files and certificates are git-ignored.
+- The repo is public for viewing (ADR 0019). A gitleaks pre-commit hook, a CI scan and GitHub push protection block keys;
+  `*.age`, keys files and certificates are git-ignored. API keys live only on a stick, encrypted.
+
+## License
+Copyright Hop Holdings Ltd. All rights reserved; see `LICENSE`. Viewing only: no right to use, copy, modify or distribute.

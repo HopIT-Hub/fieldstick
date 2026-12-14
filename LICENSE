@@ -1,0 +1,16 @@
+Copyright (c) 2026 Hop Holdings Ltd. All rights reserved.
+
+This repository is published for viewing only. No license is granted.
+
+You may not use, copy, modify, merge, publish, distribute, sublicense, sell,
+or create derivative works from this software or any part of it, in source or
+binary form, without prior written permission from Hop Holdings Ltd.
+
+The only rights granted are those GitHub's Terms of Service require for
+public repositories (viewing and forking on github.com). A fork carries no
+right to use, run, or distribute the software.
+
+Third-party components (Electron, opencode, xterm.js, node-pty and other
+dependencies) are licensed by their own authors under their own terms.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

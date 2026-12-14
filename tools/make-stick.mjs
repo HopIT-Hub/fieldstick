@@ -203,4 +203,11 @@ if (!fs.existsSync(providers)) {
 } else log('config/providers.json exists; left as is');
 // 5. macOS writes ._ AppleDouble sidecars onto exFAT; merge them back so the stick stays clean on Windows/Linux.
 if (process.platform === 'darwin') { try { execFileSync('dot_clean', ['-m', stick], { stdio: 'ignore' }); } catch { log('warning: dot_clean failed; ._ files may remain'); } }
+// dot_clean leaves the ._ files that hold macOS-added attributes (com.apple.provenance, com.apple.macl) on
+// directories. They are not part of the code signature; remove them so Windows and Linux see a clean app/.
+const appleDouble = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+  const p = path.join(dir, e.name);
+  if (e.name.startsWith('._') && e.isFile()) fs.rmSync(p); else if (e.isDirectory() && !e.isSymbolicLink()) appleDouble(p);
+} };
+for (const d of ['app', 'bin']) if (fs.existsSync(path.join(stick, d))) appleDouble(path.join(stick, d));
 log('done. Launch FieldStick from the stick to set a passphrase and add API keys (Keys button).');

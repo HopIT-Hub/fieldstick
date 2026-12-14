@@ -2,6 +2,7 @@
   "name": "fieldstick",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "Portable agent harness that runs straight off a USB stick",
   "type": "module",
   "main": "src/main.mjs",
