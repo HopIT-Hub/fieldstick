@@ -107,7 +107,7 @@ function registerIpc(win) {
   ipcMain.handle('secrets:remove', call((keyRef) => writeKey(keyRef, undefined)));
   ipcMain.handle('providers:list', () => loadProviders(paths.config).map((p) => ({
     id: p.id, name: p.name, format: p.format, baseUrl: p.baseUrl, models: p.models,
-    defaultModel: p.defaultModel ?? p.models[0], hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
+    defaultModel: p.defaultModel ?? p.models[0], listModels: p.listModels !== false, hasKey: p.keyRef ? Boolean(keys?.[p.keyRef]) : true,
   })));
   ipcMain.handle('providers:fetchModels', async (_e, id) => {
     const p = loadProviders(paths.config).find((x) => x.id === id);

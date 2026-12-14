@@ -26,6 +26,7 @@ export async function fetchModels(provider, key) {
     : { authorization: `Bearer ${key}` };
   // No redirects: a 3xx to another origin would carry the key with it.
   const res = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(10000) });
+  if (res.status === 404) throw new Error(`${provider.name} has no model list at ${url}; pick a model or type its ID`);
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   const body = await res.json();
   return (body.data ?? []).map((m) => m.id).filter(Boolean);

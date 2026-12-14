@@ -69,7 +69,8 @@ Stick layout (ADR 0006): launchers at the root, `app/<os-arch>/`, `bin/<os-arch>
 
 ## Adding a provider
 Edit `config/providers.json`: `id`, `name`, `format` (`anthropic` | `openai`), `baseUrl`, `keyRef` (a name inside
-`keys.age`; omit for keyless local servers), optional `models` and `defaultModel`.
+`keys.age`; omit for keyless local servers), optional `models`, `defaultModel`, and `listModels: false` for
+endpoints without a model list (Kimi Code).
 
 ## Security notes
 - Keys are in the env of the opencode process and its tools while a chat runs.

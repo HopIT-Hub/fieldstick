@@ -119,6 +119,8 @@ function onProvider() {
   const p = current();
   if (!p) return;
   setModels(p.models, p.defaultModel);
+  $('refresh').disabled = !p.listModels; // some endpoints (Kimi Code) publish no model list
+  $('refresh').title = p.listModels ? 'Fetch the model list from the endpoint' : `${p.name} has no model list; pick one below or type its ID`;
   $('status').textContent = `${p.format} · ${p.baseUrl}`;
 }
 
