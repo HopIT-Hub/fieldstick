@@ -8,6 +8,7 @@ import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot
 import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
 import { unlock, save } from './secrets.mjs';
 import { loadProviders, fetchModels } from './providers.mjs';
+import { openChatStore } from './chats.mjs';
 import { loadLevel, saveLevel } from './permissions.mjs';
 import { createOpencodeAdapter } from './harness/opencode.mjs';
 
@@ -26,7 +27,10 @@ let keys = null;          // decrypted keys, main process memory only
 let passphrase = null;    // kept while unlocked so the app can re-encrypt keys.age when a key changes
 const sessions = new Map(); // shell PTYs in the terminal drawer
 const settingsFile = path.join(paths.home, 'settings.json');
-const harness = createOpencodeAdapter({ level: loadLevel(settingsFile), binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
+let chats = null;          // saved-chat store, open while unlocked
+let chatsProblem = null;   // why saved chats are unavailable, shown once after unlock
+const archive = async (meta, dir) => { if (!chats) throw new Error('saved chats are locked'); await chats.save(meta, dir); };
+const harness = createOpencodeAdapter({ archive, level: loadLevel(settingsFile), binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
 
 function binLookup(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
@@ -85,7 +89,7 @@ function registerIpc(win) {
   }));
   ipcMain.handle('secrets:unlock', async (_e, pass) => {
     if (!fs.existsSync(paths.secrets)) return { ok: false, error: 'no keys file on this stick yet' };
-    try { keys = await unlock(paths.secrets, pass); passphrase = pass; return { ok: true }; }
+    try { keys = await unlock(paths.secrets, pass); passphrase = pass; await openChats(); return { ok: true }; }
     catch (err) { const m = String(err.message ?? err); return { ok: false, error: /no identity matched/.test(m) ? 'wrong passphrase' : m }; }
   });
   // First run: set the passphrase and write an empty keys.age. Never replaces an existing file.
@@ -94,6 +98,7 @@ function registerIpc(win) {
     if (typeof pass !== 'string' || pass.length < 8) throw new Error('use at least 8 characters');
     await save(paths.secrets, {}, pass);
     keys = {}; passphrase = pass;
+    await openChats();
   }));
   // Key values only travel renderer -> main. Main reports which keyRefs are set, never the values.
   ipcMain.handle('secrets:list', call(() => {
@@ -118,13 +123,20 @@ function registerIpc(win) {
   });
   ipcMain.handle('pty:start', (_e, { cols, rows }) => ({ ok: true, id: spawn(win, { cols, rows }) }));
   // Chat sessions go through the harness adapter (ADR 0008).
-  ipcMain.handle('chat:start', call(({ providerId, model }) => {
+  const start = ({ providerId, model, saved }) => {
     const provider = loadProviders(paths.config).find((x) => x.id === providerId);
     if (!provider) throw new Error(`unknown provider ${providerId}`);
     if (!model) throw new Error('pick a model');
     const key = keys?.[provider.keyRef];
     if (!key && provider.keyRef) throw new Error(`no API key for ${provider.name}; add it under Keys`);
-    return harness.startSession({ provider, model, key: key ?? 'none' });
+    return harness.startSession({ provider, model, key: key ?? 'none', saved });
+  };
+  ipcMain.handle('chat:start', call(({ providerId, model }) => start({ providerId, model })));
+  ipcMain.handle('chat:saved', call(async () => ({ chats: chats ? await chats.list() : [], problem: chatsProblem })));
+  ipcMain.handle('chat:open', call(async (id) => {
+    if (!chats) throw new Error('saved chats are not available');
+    const m = await chats.meta(id);
+    return start({ ...m, saved: { ...m, restore: (dir) => chats.restore(id, dir) } });
   }));
   ipcMain.handle('chat:prompt', call((id, text) => harness.sendPrompt(id, text)));
   ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
@@ -132,11 +144,20 @@ function registerIpc(win) {
   ipcMain.handle('permissions:get', call(() => harness.getLevel()));
   ipcMain.handle('permissions:set', call((level) => { harness.setLevel(level); saveLevel(settingsFile, level); }));
   ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
-  ipcMain.handle('chat:close', call((id) => harness.closeSession(id))); // stops opencode and deletes the chat's files
+  ipcMain.handle('chat:close', call(async (id) => { await harness.closeSession(id, { keep: false }); chats?.remove(id); })); // deletes the chat, saved copy included
   harness.onEvent((ev) => { if (!win.isDestroyed()) win.webContents.send('chat:event', ev); });
   ipcMain.on('pty:write', (_e, id, data) => sessions.get(id)?.write(data));
   ipcMain.on('pty:resize', (_e, id, cols, rows) => sessions.get(id)?.resize(cols, rows));
   ipcMain.on('pty:kill', (_e, id) => sessions.get(id)?.kill());
+}
+
+async function openChats() {
+  try {
+    chats = await openChatStore({ dir: paths.chats, keyFile: paths.chatKey, passphrase });
+    const live = new Set(harness.listSessions().map((s) => s.id));
+    const failed = await chats.recover(paths.run, (id) => live.has(id));
+    chatsProblem = failed.length ? `Some chats could not be recovered: ${failed.join('; ')}` : null;
+  } catch (err) { chatsProblem = `Saved chats are not available: ${err.message ?? err}`; }
 }
 
 // Only keyRefs named in providers.json, and only after this launch unlocked or created keys.age with its passphrase.

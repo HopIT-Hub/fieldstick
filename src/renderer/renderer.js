@@ -2,7 +2,7 @@
 // Chat GUI over the harness adapter (ADR 0008) plus a terminal drawer of plain shells.
 // Agent output is untrusted: it only ever goes into textContent, never innerHTML.
 const $ = (id) => document.getElementById(id);
-const STATE_LABEL = { new: 'new', working: 'working', waiting: 'waiting on you', done: 'done' };
+const STATE_LABEL = { new: 'new', working: 'working', waiting: 'waiting on you', done: 'done', saved: 'saved', opening: 'opening…' };
 const TOOL_LABEL = { pending: 'preparing', called: 'requested', asking: 'needs approval', running: 'running', done: 'done', failed: 'failed', denied: 'denied' };
 
 let providers = [];
@@ -37,6 +37,7 @@ async function init() {
     $('main').classList.remove('hidden');
     await loadProviders();
     await loadPermissions();
+    await loadSaved();
     const k = await window.fs.keys.list();
     if (k.ok && k.value.length && !k.value.some((x) => x.set)) await openKeys(); // nothing usable yet
   };
@@ -182,14 +183,36 @@ $('new-chat').onclick = async () => {
   $('prompt').focus();
 };
 
+// Chats from earlier runs. Clicking one starts opencode with it again.
+async function loadSaved() {
+  const r = await window.fs.chat.saved();
+  if (!r.ok) { $('status').textContent = r.error; return; }
+  for (const m of r.value.chats) addChat({ ...m, state: 'saved' });
+  if (r.value.problem) $('status').textContent = r.value.problem;
+}
+
+async function openSaved(id) {
+  const c = chats.get(id);
+  if (c.info.state !== 'saved') return;
+  setState(id, 'opening');
+  const r = await window.fs.chat.open(id);
+  if (!r.ok) { append(c, el('div', 'msg error', `Could not open this chat: ${r.error}`)); setState(id, 'saved'); return; }
+  c.pane.replaceChildren();
+  for (const ev of r.value.history) onChatEvent(ev);
+  c.info.title = r.value.title;
+  c.item.querySelector('.title').textContent = r.value.title;
+  setState(id, r.value.state);
+  if (id === active) { $('messages').scrollTop = $('messages').scrollHeight; $('prompt').focus(); }
+}
+
 function addChat(info) {
   const item = el('div', 'session');
   item.dataset.id = info.id;
   const x = el('button', 'close', '×');
-  x.title = 'Close chat (stops it and deletes its history)';
+  x.title = 'Delete chat';
   x.onclick = (e) => { e.stopPropagation(); closeChat(info.id); };
   item.append(el('span', 'title', info.title), el('span', 'state'), x);
-  item.onclick = () => select(info.id);
+  item.onclick = () => { select(info.id); openSaved(info.id); };
   $('sessions').prepend(item);
   const pane = el('div', 'pane hidden');
   $('messages').append(pane);
@@ -199,16 +222,16 @@ function addChat(info) {
 
 async function closeChat(id) {
   const c = chats.get(id); if (!c) return;
-  const busy = !c.ended && (c.info.state === 'working' || c.info.state === 'waiting');
-  if (busy && !confirm('This chat is still running. Stop it and delete its history?')) return;
+  if (c.info.state === 'opening') return;
+  if (c.info.state !== 'new' && !confirm(`Delete "${c.info.title}" and its history? This cannot be undone.`)) return;
   const r = await window.fs.chat.close(id);
-  if (!r.ok) { append(c, el('div', 'msg error', `Could not close: ${r.error}`)); return; }
+  if (!r.ok) { append(c, el('div', 'msg error', `Could not delete: ${r.error}`)); return; }
   chats.delete(id);
   c.item.remove();
   c.pane.remove();
   if (active === id) {
     active = null;
-    const next = [...chats.keys()].pop(); // the newest remaining chat (top of the sidebar)
+    const next = [...chats.keys()].filter((k) => chats.get(k).info.state !== 'saved').pop(); // the newest open chat
     if (next) select(next); else { $('empty').classList.remove('hidden'); updateComposer(); }
   }
 }
@@ -230,7 +253,7 @@ function setState(id, state) {
 
 function updateComposer() {
   const c = chats.get(active);
-  const live = Boolean(c && !c.ended);
+  const live = Boolean(c && !c.ended && c.info.state !== 'saved' && c.info.state !== 'opening');
   $('prompt').disabled = !live;
   $('send').disabled = !live || c.info.state === 'working' || c.info.state === 'waiting';
   $('stop').disabled = !live || !(c.info.state === 'working' || c.info.state === 'waiting');
@@ -312,11 +335,12 @@ function renderTool(c, ev) {
   if (out) card.querySelector('.tool-output').textContent = out;
 }
 
-window.fs.chat.onEvent((ev) => {
+function onChatEvent(ev) {
   const c = chats.get(ev.sessionId); if (!c) return;
   switch (ev.kind) {
     case 'state': setState(ev.sessionId, ev.state); break;
     case 'title': c.info.title = ev.title; c.item.querySelector('.title').textContent = ev.title; break;
+    case 'user': append(c, el('div', 'msg user', ev.text)); break;
     case 'text':
     case 'text-end': {
       let m = c.texts.get(ev.messageId);
@@ -329,7 +353,8 @@ window.fs.chat.onEvent((ev) => {
     case 'exit': c.ended = true; append(c, el('div', 'msg error', ev.message)); updateComposer(); break;
     default: break;
   }
-});
+}
+window.fs.chat.onEvent(onChatEvent);
 
 // --- terminal drawer: plain shells (the existing PTY IPC) ---
 const shells = new Map(); // id -> { term, fit, el, tab }

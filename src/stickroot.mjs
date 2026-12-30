@@ -35,6 +35,8 @@ export function stickPaths(root) {
     bin: path.join(root, 'bin', platformKey()),
     config: path.join(root, 'config'),
     secrets: path.join(root, 'secrets', 'keys.age'),
+    chatKey: path.join(root, 'secrets', 'chats.age'),
+    chats: path.join(home, 'chats'),
     models: path.join(root, 'models'),
   };
 }

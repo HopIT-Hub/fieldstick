@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('fs', {
   // Chat sessions (harness adapter, ADR 0008). Each call resolves to { ok, value } or { ok: false, error }.
   chat: {
     start: (opts) => ipcRenderer.invoke('chat:start', opts),
+    saved: () => ipcRenderer.invoke('chat:saved'),
+    open: (id) => ipcRenderer.invoke('chat:open', id),
     prompt: (id, text) => ipcRenderer.invoke('chat:prompt', id, text),
     approve: (id, permissionId) => ipcRenderer.invoke('chat:approve', id, permissionId),
     deny: (id, permissionId) => ipcRenderer.invoke('chat:deny', id, permissionId),

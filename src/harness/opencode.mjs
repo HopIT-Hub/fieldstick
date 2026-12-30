@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { writeOpencodeConfig, KEY_ENV } from '../providers.mjs';
+import { writeRunMeta } from '../chats.mjs';
 import { allows, LEVELS, DEFAULT_LEVEL } from '../permissions.mjs';
 
 const START_TIMEOUT_MS = 30000;
@@ -17,10 +18,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {(extra: object) => object} o.sessionEnv  main.mjs's env builder (stick HOME/XDG/TMP, host provider vars stripped)
  * @param {string} o.runDir    each session gets its own dir here (config, opencode data/state; deleted on close)
  * @param {string} o.workDir   the agent's working directory
+ * @param {(meta: object, dir: string) => Promise<void>} o.archive   save a stopped chat; its dir is deleted only if this resolves
  * @param {string} [o.level]   starting permission level (permissions.mjs)
  * @returns {import('./adapter.mjs').HarnessAdapter}
  */
-export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, level = DEFAULT_LEVEL }) {
+export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, archive, level = DEFAULT_LEVEL }) {
   const sessions = new Map();
   const listeners = new Set();
   const dirs = new Map(); // session id -> { dir, proc }; from before the first write until the dir is removed
@@ -30,11 +32,22 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
     dirs.delete(id);
     try { fs.rmSync(d.dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* best effort */ }
   };
-  // Backstop if the app dies without dispose() (also covers a chat still starting): stop each opencode
-  // and remove its dir, which holds the session database and shell output (they can contain secrets).
-  process.on('exit', () => {
-    for (const [id, d] of dirs) { d.proc?.kill(); removeDir(id); }
-  });
+  // Backstop if the app dies without dispose(): stop each opencode. Its dir stays, and the next unlock
+  // encrypts the chat and deletes the plaintext (chats.mjs recover).
+  process.on('exit', () => { for (const d of dirs.values()) d.proc?.kill(); });
+
+  const meta = (s) => ({ id: s.info.id, providerId: s.info.providerId, model: s.info.model, title: s.info.title, ocSession: s.ocSession, used: s.used });
+  const noteMeta = (s) => { try { writeRunMeta(dirs.get(s.info.id).dir, meta(s)); } catch { /* only recovery uses it */ } };
+
+  // After opencode has exited: keep the chat (encrypted) or drop it. Returns an error message if it could not be saved.
+  async function settle(s, keep) {
+    const id = s.info.id;
+    if (keep && s.used && dirs.has(id)) {
+      try { await archive(meta(s), dirs.get(id).dir); } catch (err) { dirs.delete(id); return `Chat not saved yet, FieldStick will retry at the next start: ${err.message}`; }
+    }
+    removeDir(id);
+    return null;
+  }
   const emit = (ev) => { for (const cb of listeners) cb(ev); };
 
   function setState(s, state) {
@@ -83,7 +96,8 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
   function handle(s, e) {
     const d = e.data ?? {};
     // Models can reuse a call ID (Kimi numbers them), and a subagent has its own numbering.
-    const call = (id) => `${d.sessionID}:${id}`;
+    const call = (id) => { const k = `${d.sessionID}:${id}`; return s.cards.get(k) ?? k; };
+    if (e.type === 'session.tool.input.started') s.cards.set(`${d.sessionID}:${d.id}`, `${d.sessionID}:${d.id}#${++s.seq}`); // a new card per call
     const root = d.sessionID === s.ocSession;
     // The turn is over (Stop, or an error): requests it left open can no longer be answered.
     if (/^session\.execution\.(succeeded|failed|interrupted)$/.test(e.type)) {
@@ -101,7 +115,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
       case 'session.execution.failed': if (root) error(s, d.error?.message ?? 'execution failed'); // falls through
       case 'session.execution.succeeded':
       case 'session.execution.interrupted': if (root) setState(s, 'done'); break;
-      case 'session.renamed': if (root) { s.info.title = d.title; emit({ kind: 'title', sessionId: id, title: d.title }); } break;
+      case 'session.renamed': if (root) { s.info.title = d.title; noteMeta(s); emit({ kind: 'title', sessionId: id, title: d.title }); } break;
       case 'session.text.delta': if (root) emit({ kind: 'text', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, delta: d.delta }); break;
       case 'session.text.ended': if (root) emit({ kind: 'text-end', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, text: d.text }); break;
       case 'session.step.failed': if (d.error && d.error.type !== 'aborted') error(s, d.error.message); break;
@@ -175,13 +189,16 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
   }
 
   return {
-    async startSession({ provider, model, key }) {
-      const id = randomUUID();
+    // `saved` = { id, title, ocSession, restore(dir) } reopens a saved chat; the result then carries its history.
+    async startSession({ provider, model, key, saved }) {
+      if (saved && dirs.has(saved.id)) throw new Error('this chat is already open');
+      const id = saved?.id ?? randomUUID();
       const bin = binLookup('opencode'); // may throw (no binary on a packaged stick): before any file is written
       fs.mkdirSync(workDir, { recursive: true });
       const dir = path.join(runDir, `opencode-${id}`);
       dirs.set(id, { dir });
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (saved) try { await saved.restore(dir); writeRunMeta(dir, { ...saved, used: true }); } catch (err) { removeDir(id); throw err; }
       const cfgFile = writeOpencodeConfig({ provider, model, runDir: dir, sessionId: id });
       const password = randomBytes(32).toString('base64url');
       const env = sessionEnv({
@@ -201,40 +218,45 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
       const { proc, url, stderrTail } = launch(bin, env);
       dirs.get(id).proc = proc;
       const s = {
-        info: { id, providerId: provider.id, model, title: `${provider.name} · ${model}`, state: 'new' },
-        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(), approved: new Set(),
+        info: { id, providerId: provider.id, model, title: saved?.title ?? `${provider.name} · ${model}`, state: 'new' },
+        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(), approved: new Set(), cards: new Map(), seq: 0, used: Boolean(saved),
         auth: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`,
       };
-      const cleanup = () => removeDir(id);
+      const cleanup = () => removeDir(id); // a failed start: nothing new to keep
       proc.on('exit', (code) => {
-        cleanup();
-        if (!s.closed) {
-          s.closed = true;
-          s.abort.abort();
-          setState(s, 'done');
-          emit({ kind: 'exit', sessionId: id, message: `opencode exited (code ${code}) ${stderrTail().trim()}`.trim() });
-        }
+        if (!sessions.has(id)) { if (s.failed) cleanup(); return; } // closeSession settles the rest
+        if (s.closed) return;
+        s.closed = true;
+        s.abort.abort();
+        setState(s, 'done');
+        s.settled = settle(s, true).then((problem) => {
+          const note = problem ?? (s.used ? 'The chat is saved: restart FieldStick to reopen it.' : '');
+          emit({ kind: 'exit', sessionId: id, message: `opencode exited (code ${code}) ${stderrTail().trim()} ${note}`.trim() });
+        });
       });
+      let history;
       try {
         s.url = await url;
         const connected = new Promise((r) => { s.connected = r; });
         stream(s);
         await Promise.race([connected, sleep(5000)]); // subscribe before the session exists so no event is missed
-        const created = await api(s, 'POST', '/api/session', { location: { directory: workDir } });
-        s.ocSession = created.data.id;
+        if (saved) history = await reopen(s, saved);
+        else s.ocSession = (await api(s, 'POST', '/api/session', { location: { directory: workDir } })).data.id;
+        noteMeta(s);
       } catch (err) {
-        s.closed = true; s.abort.abort(); proc.kill();
+        s.failed = s.closed = true; s.abort.abort(); proc.kill();
         if (!proc.pid || proc.exitCode !== null || proc.signalCode !== null) cleanup(); // else the exit handler does it
         throw err;
       }
       sessions.set(id, s);
-      return { ...s.info };
+      return { ...s.info, ...(history ? { history } : {}) };
     },
 
     async sendPrompt(sessionId, text) {
       const s = sessions.get(sessionId);
       if (!s || s.closed) throw new Error('session is not running');
       setState(s, 'working');
+      if (!s.used) { s.used = true; noteMeta(s); }
       await api(s, 'POST', `/api/session/${s.ocSession}/prompt`, { text });
     },
 
@@ -266,22 +288,46 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
 
     listSessions() { return [...sessions.values()].map((s) => ({ ...s.info })); },
 
-    async closeSession(sessionId) {
+    async closeSession(sessionId, { keep }) {
       const s = sessions.get(sessionId);
       if (!s) return;
       sessions.delete(sessionId);
+      if (s.settled) return void await s.settled; // opencode died earlier and the chat was settled then
       s.closed = true;
       s.abort.abort();
-      if (s.proc.exitCode !== null || s.proc.signalCode !== null) return;
-      const exited = new Promise((r) => s.proc.once('exit', r));
-      s.proc.stdin.end(); // --stdio: the server shuts down when stdin closes
-      const t = setTimeout(() => s.proc.kill(), 3000);
-      await exited;
-      clearTimeout(t);
+      if (s.proc.exitCode === null && s.proc.signalCode === null) {
+        const exited = new Promise((r) => s.proc.once('exit', r));
+        s.proc.stdin.end(); // --stdio: the server shuts down when stdin closes
+        const t = setTimeout(() => s.proc.kill(), 3000);
+        await exited;
+        clearTimeout(t);
+      }
+      await settle(s, keep);
     },
 
-    async dispose() { await Promise.all([...sessions.keys()].map((id) => this.closeSession(id))); },
+    async dispose() { await Promise.all([...sessions.keys()].map((id) => this.closeSession(id, { keep: true }))); },
   };
+
+  async function reopen(s, saved) {
+    if (saved.ocSession) s.ocSession = saved.ocSession;
+    else { // recovered from before chats were saved: the database holds one root session
+      const { data } = await api(s, 'GET', '/api/session');
+      s.ocSession = data.find((x) => !x.parentID)?.id;
+      if (!s.ocSession) throw new Error('no session in this saved chat');
+    }
+    const { data: info } = await api(s, 'GET', `/api/session/${s.ocSession}`);
+    if (info.title) s.info.title = info.title;
+    // The stick can have another path on this machine (D:\\ or /Volumes/...).
+    if (info.location?.directory !== workDir) await api(s, 'POST', `/api/session/${s.ocSession}/move`, { directory: workDir });
+    const messages = [];
+    for (let q = 'limit=100&order=asc'; q;) {
+      const page = await api(s, 'GET', `/api/session/${s.ocSession}/message?${q}`);
+      messages.push(...page.data);
+      q = page.data.length && page.cursor?.next ? `limit=100&cursor=${encodeURIComponent(page.cursor.next)}` : '';
+    }
+    s.info.state = 'done';
+    return messages.flatMap((m) => replay(s.info.id, m));
+  }
 
   function pending(sessionId, permissionId) {
     const s = sessions.get(sessionId);
@@ -293,4 +339,21 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
   async function send(s, p, decision) {
     await api(s, 'POST', `/api/session/${p.ocSession}/permission/${p.id}/reply`, { decision });
   }
+}
+
+// A stored message as the events the GUI would have received live.
+function replay(sessionId, m) {
+  if (m.type === 'user') return [{ kind: 'user', sessionId, text: m.text ?? '' }];
+  if (m.type !== 'assistant') return [];
+  const out = (m.content ?? []).flatMap((c, i) => {
+    if (c.type === 'text') return [{ kind: 'text-end', sessionId, messageId: `saved:${m.id}:${i}`, text: c.text ?? '' }];
+    if (c.type !== 'tool') return [];
+    const st = c.state ?? {};
+    const done = st.status === 'completed';
+    return [{ kind: 'tool', sessionId, toolId: `saved:${m.id}:${i}`, name: c.name, input: typeof st.input === 'object' ? st.input : undefined,
+      status: done ? 'done' : 'failed', output: done ? (st.content ?? []).map((x) => x.text ?? x.uri ?? '').join('\n') : undefined,
+      error: done ? undefined : st.error?.message ?? 'did not finish' }];
+  });
+  if (m.error?.message) out.push({ kind: 'error', sessionId, message: m.error.message });
+  return out;
 }

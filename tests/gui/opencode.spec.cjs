@@ -187,6 +187,7 @@ function filesUnder(dir) {
 
     step('key change notice shown');
     // Closing a chat stops its opencode and deletes its files.
+    w.once('dialog', (d) => d.accept());
     await w.click('.session.active .close');
     await w.waitForSelector('.session', { state: 'detached', timeout: 10000 });
     for (let i = 0; i < 50 && alive(ocPid); i++) await new Promise((r) => setTimeout(r, 100));
