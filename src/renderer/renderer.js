@@ -144,7 +144,7 @@ $('refresh').onclick = async () => {
 
 // --- permission level: one setting for every chat (ADR 0020) ---
 const PERM_HELP = {
-  ask: 'Asks before every action.',
+  ask: 'Asks before every action you have not allowed.',
   auto: 'Reads any file and edits the workspace without asking. Asks for commands, web access and changes elsewhere.',
   bypass: 'Never asks. The agent can run any command on this computer. Turns off when FieldStick closes.',
 };
@@ -168,6 +168,25 @@ $('perm').onchange = async () => {
   const r = await window.fs.permissions.set(next);
   if (r.ok) showLevel(next); else { showLevel(permLevel); $('perm-help').textContent = `Not changed: ${r.error}`; }
 };
+
+// Standing approvals (ADR 0023).
+async function renderRules() {
+  const r = await window.fs.permissions.rules();
+  if (!r.ok) { $('rules-msg').textContent = r.error; return; }
+  $('rule-list').replaceChildren(...(r.value.length ? r.value.map((rule) => {
+    const row = el('div', 'rule-row');
+    const rm = el('button', null, 'Remove');
+    rm.onclick = async () => {
+      const x = await window.fs.permissions.removeRule(rule.id);
+      $('rules-msg').textContent = x.ok ? '' : `Not removed: ${x.error}`;
+      await renderRules();
+    };
+    row.append(el('span', 'rule-scope', rule.scope === 'always' ? 'Always' : `Chat: ${rule.chat}`), el('span', 'rule-text', rule.text), rm);
+    return row;
+  }) : [el('p', 'muted', 'Nothing yet. Use "Allow in this chat" or "Always allow" on an approval.')]));
+}
+$('rules-btn').onclick = async () => { $('rules-msg').textContent = ''; await renderRules(); $('rules').classList.remove('hidden'); };
+$('rules-close').onclick = () => $('rules').classList.add('hidden');
 
 // --- chat sessions ---
 $('new-chat').onclick = async () => {
@@ -332,12 +351,10 @@ function toolCard(c, ev) {
     head.append(el('span', 'tool-name'), el('span', 'tool-target'), el('span', 'tool-status'));
     head.onclick = () => card.classList.toggle('open');
     const actions = el('div', 'tool-actions');
-    const approve = el('button', 'approve', 'Approve');
-    const deny = el('button', 'deny', 'Deny');
-    approve.onclick = () => decide(c, card, 'approve');
-    deny.onclick = () => decide(c, card, 'deny');
-    actions.append(approve, deny);
-    card.append(head, el('pre', 'tool-args'), actions, el('pre', 'tool-output'));
+    const button = (cls, label, ...args) => { const b = el('button', cls, label); b.onclick = () => decide(c, card, ...args); return b; };
+    actions.append(button('approve', 'Approve once', 'approve', 'once'), button('approve-chat', 'Allow in this chat', 'approve', 'chat'),
+      button('approve-always', 'Always allow', 'approve', 'always'), button('deny', 'Deny', 'deny'));
+    card.append(head, el('pre', 'tool-args'), el('p', 'tool-grant'), actions, el('pre', 'tool-output'));
     c.tools.set(ev.toolId, card);
     toolGroup(c).append(card);
     scrollDown(c);
@@ -345,11 +362,11 @@ function toolCard(c, ev) {
   return card;
 }
 
-async function decide(c, card, verdict) {
+async function decide(c, card, verdict, scope) {
   const permissionId = card.dataset.permissionId;
   if (!permissionId) return;
   for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = true;
-  const r = await window.fs.chat[verdict](c.info.id, permissionId);
+  const r = await window.fs.chat[verdict](c.info.id, permissionId, scope);
   if (!r.ok) { for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false; append(c, el('div', 'msg error', r.error)); }
 }
 
@@ -374,6 +391,9 @@ function renderTool(c, ev) {
   if (args) card.querySelector('.tool-args').textContent = args;
   if (ev.status === 'asking' && ev.permissionId) {
     card.dataset.permissionId = ev.permissionId;
+    // Without a grant text there is nothing safe to remember: offer Approve once and Deny only.
+    card.classList.toggle('once-only', !ev.grant);
+    card.querySelector('.tool-grant').textContent = ev.grant ? `Chat or always: ${ev.grant}.` : '';
     for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false;
   } else {
     delete card.dataset.permissionId;

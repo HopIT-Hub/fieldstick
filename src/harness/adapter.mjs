@@ -29,7 +29,7 @@
  *   { kind: 'text', sessionId: string, messageId: string, delta: string } |
  *   { kind: 'text-end', sessionId: string, messageId: string, text: string } |
  *   { kind: 'tool', sessionId: string, toolId: string, name?: string, input?: object,
- *     status: ToolStatus, permissionId?: string, action?: string, resources?: string[], output?: string, error?: string } |
+ *     status: ToolStatus, permissionId?: string, action?: string, resources?: string[], grant?: string, output?: string, error?: string } |
  *   { kind: 'error', sessionId: string, message: string } |
  *   { kind: 'exit', sessionId: string, message: string }
  * )} HarnessEvent
@@ -48,7 +48,11 @@
  * @property {(opts: StartOptions) => Promise<SessionInfo & { history?: HarnessEvent[] }>} startSession
  * @property {(sessionId: string, text: string) => Promise<void>} sendPrompt
  * @property {(cb: (ev: HarnessEvent) => void) => () => void} onEvent   returns an unsubscribe function
- * @property {(sessionId: string, permissionId: string) => Promise<void>} approve   allow this one tool call (all its requests)
+ * @property {(sessionId: string, permissionId: string, scope?: 'once' | 'chat' | 'always') => Promise<void>} approve
+ *   once = this one tool call (all its requests); chat/always = also store what the event's `grant` text says (grants.mjs)
+ * @property {(rules: object[]) => void} setRules   load this computer's "always allow" rules
+ * @property {() => { id: string, text: string, scope: string, chat?: string }[]} listRules
+ * @property {(id: string) => Promise<void>} removeRule
  * @property {(sessionId: string, permissionId: string) => Promise<void>} deny      reject it (the turn ends)
  * @property {() => string} getLevel   permission level: ask | auto | bypass (permissions.mjs)
  * @property {(level: string) => void} setLevel   applies to every open chat at once

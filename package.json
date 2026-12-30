@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
-    "test": "node --test tests/permissions.test.mjs tests/permissions-opencode.test.mjs tests/chats.test.mjs",
+    "test": "node --test tests/permissions.test.mjs tests/grants.test.mjs tests/permissions-opencode.test.mjs tests/chats.test.mjs",
     "make-secrets": "node tools/make-secrets.mjs",
     "snapshot": "node tools/snapshot-test.mjs",
     "fetch-bins": "node tools/fetch-bins.mjs --stick dev-stick",

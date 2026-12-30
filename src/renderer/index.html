@@ -43,6 +43,7 @@
             <option value="bypass">Bypass all</option>
           </select></label>
           <span id="perm-help" class="muted"></span>
+          <button id="rules-btn" type="button" class="right" title="See and remove what you allowed for a chat or always">Allowed</button>
         </div>
         <form id="composer">
           <textarea id="prompt" rows="3" placeholder="Ask the agent… (Enter sends, Shift+Enter for a new line)" disabled></textarea>
@@ -66,6 +67,16 @@
       <div id="key-list"></div>
       <p id="keys-msg" class="muted"></p>
       <div class="actions"><button id="keys-close">Done</button></div>
+    </div>
+  </section>
+
+  <section id="rules" class="overlay hidden">
+    <div class="card wide">
+      <h1>Allowed without asking</h1>
+      <p class="muted">"Always" rules apply on this computer only. Chat rules end when FieldStick closes.</p>
+      <div id="rule-list"></div>
+      <p id="rules-msg" class="muted"></p>
+      <div class="actions"><button id="rules-close">Done</button></div>
     </div>
   </section>
 

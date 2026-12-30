@@ -167,6 +167,29 @@ function filesUnder(dir) {
     await w.selectOption('#perm', 'ask');
     await w.waitForSelector('#perm-bar[data-level=ask]');
 
+    // "Always allow": asks once, then not again; listed and removable; stored encrypted.
+    await w.fill('#prompt', 'please run:ruled');
+    await w.click('#send');
+    await card('ruled').and(w.locator('[data-status="asking"]')).waitFor({ timeout: 30000 });
+    assert.match(await card('ruled').locator('.tool-grant').textContent(), /run exactly this command: echo FIELDSTICK_OK > ruled\.txt/);
+    await w.screenshot({ path: SHOT.replace(/(\.png)?$/, '-grant.png') });
+    await card('ruled').locator('.approve-always').click();
+    await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
+    fs.rmSync(path.join(work, 'ruled.txt'));
+    await w.fill('#prompt', 'again please run:ruled');
+    await w.click('#send');
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(work, 'ruled.txt')); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(fs.existsSync(path.join(work, 'ruled.txt')), 'the always-allowed command did not run by itself');
+    await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
+    assert.ok(!fs.readFileSync(path.join(stick, 'home', 'chats', 'rules.age'), 'latin1').includes('ruled'), 'rules are readable on the stick');
+    await w.click('#rules-btn');
+    assert.equal(await w.locator('.rule-row').count(), 1);
+    await w.screenshot({ path: SHOT.replace(/(\.png)?$/, '-rules.png') });
+    await w.click('.rule-row button');
+    await w.waitForSelector('.rule-row', { state: 'detached' });
+    await w.click('#rules-close');
+
+    step('always allow: asked once, listed, removed');
     step('permission levels: auto asks, cancel keeps auto, bypass runs, bypass not saved');
     // A provider error is shown once, not once per step and again for the run.
     await w.fill('#prompt', 'please fail:auth');

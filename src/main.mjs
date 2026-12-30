@@ -34,7 +34,10 @@ const settingsFile = path.join(paths.home, 'settings.json');
 let chats = null;          // saved-chat store, open while unlocked
 let chatsProblem = null;   // why saved chats are unavailable, shown once after unlock
 const archive = async (meta, dir) => { if (!chats) throw new Error('saved chats are locked'); await chats.save(meta, dir); };
-const harness = createOpencodeAdapter({ archive, level: loadLevel(settingsFile), binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
+// FieldStick's own files: the stick, its network name when launch.cmd mapped it to a drive letter, and the running program.
+const protectedDirs = [paths.root, process.env.FIELDSTICK_SHARE, path.dirname(process.execPath)].filter(Boolean);
+const saveRules = async (rules) => { if (!chats) throw new Error('could not save: saved chats are not available'); await chats.saveRules(rules); };
+const harness = createOpencodeAdapter({ archive, saveRules, protectedDirs, level: loadLevel(settingsFile), binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
 
 function binLookup(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
@@ -143,8 +146,10 @@ function registerIpc(win) {
     return start({ ...m, saved: { ...m, restore: (dir) => chats.restore(id, dir) } });
   }));
   ipcMain.handle('chat:prompt', call((id, text) => harness.sendPrompt(id, text)));
-  ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
+  ipcMain.handle('chat:approve', call((id, permissionId, scope) => harness.approve(id, permissionId, scope)));
   ipcMain.handle('chat:deny', call((id, permissionId) => harness.deny(id, permissionId)));
+  ipcMain.handle('permissions:rules', call(() => harness.listRules()));
+  ipcMain.handle('permissions:removeRule', call((id) => harness.removeRule(id)));
   ipcMain.handle('permissions:get', call(() => harness.getLevel()));
   ipcMain.handle('permissions:set', call((level) => { harness.setLevel(level); saveLevel(settingsFile, level); }));
   ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
@@ -158,6 +163,7 @@ function registerIpc(win) {
 async function openChats() {
   try {
     chats = await openChatStore({ dir: paths.chats, keyFile: paths.chatKey, passphrase });
+    harness.setRules(await chats.rules());
     const live = new Set(harness.listSessions().map((s) => s.id));
     const failed = await chats.recover(paths.run, (id) => live.has(id));
     chatsProblem = failed.length ? `Some chats could not be recovered: ${failed.join('; ')}` : null;

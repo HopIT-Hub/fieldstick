@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('fs', {
     saved: () => ipcRenderer.invoke('chat:saved'),
     open: (id) => ipcRenderer.invoke('chat:open', id),
     prompt: (id, text) => ipcRenderer.invoke('chat:prompt', id, text),
-    approve: (id, permissionId) => ipcRenderer.invoke('chat:approve', id, permissionId),
+    approve: (id, permissionId, scope) => ipcRenderer.invoke('chat:approve', id, permissionId, scope),
     deny: (id, permissionId) => ipcRenderer.invoke('chat:deny', id, permissionId),
     abort: (id) => ipcRenderer.invoke('chat:abort', id),
     close: (id) => ipcRenderer.invoke('chat:close', id),
@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('fs', {
   permissions: {
     get: () => ipcRenderer.invoke('permissions:get'),
     set: (level) => ipcRenderer.invoke('permissions:set', level),
+    rules: () => ipcRenderer.invoke('permissions:rules'),
+    removeRule: (id) => ipcRenderer.invoke('permissions:removeRule', id),
   },
   // Terminal drawer: plain shells on a PTY.
   pty: {

@@ -23,6 +23,7 @@ test('levels decide which calls ask', { skip: !fs.existsSync(bin) && 'no opencod
     writeIn: ['write', { path: path.join(work, 'n.txt'), content: 'x' }],
     writeOut: ['write', { path: path.join(out, 'n.txt'), content: 'x' }],
     shell: ['shell', { command: 'echo hi' }],
+    shell2: ['shell', { command: 'echo hi; echo more' }],
   };
   const text = (c) => (typeof c === 'string' ? c : (c ?? []).map((p) => p.text ?? '').join(''));
   const server = http.createServer((req, res) => {
@@ -42,7 +43,8 @@ test('levels decide which calls ask', { skip: !fs.existsSync(bin) && 'no opencod
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const h = createOpencodeAdapter({ binLookup: () => bin, sessionEnv: (e) => ({ ...process.env, ...e }), runDir: path.join(tmp, 'run'), workDir: work });
+  let saved = [];
+  const h = createOpencodeAdapter({ binLookup: () => bin, sessionEnv: (e) => ({ ...process.env, ...e }), runDir: path.join(tmp, 'run'), workDir: work, protectedDirs: [path.join(tmp, 'run')], saveRules: async (r) => { saved = r; } });
   t.after(async () => { await h.dispose(); server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
   const { id } = await h.startSession({ provider: { id: 'stub', name: 'Stub', format: 'openai', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, models: ['m'] }, model: 'm', key: 'none' });
@@ -79,4 +81,20 @@ test('levels decide which calls ask', { skip: !fs.existsSync(bin) && 'no opencod
   h.setLevel('bypass');
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(h.listSessions()[0].state, 'done');
+
+  // Standing approvals: a folder for this chat, a command always; removing one brings the card back.
+  h.setLevel('ask');
+  const as = (scope) => (ev) => h.approve(id, ev.permissionId, scope);
+  assert.deepEqual(await run('readOut', as('chat')), { asked: 1, status: 'done' });
+  assert.equal((await run('readOut')).asked, 0);
+  assert.equal((await run('grepOut')).asked, 0, 'searching the same folder');
+  assert.equal((await run('writeOut')).asked, 1, 'a read approval must not allow changes');
+  assert.equal((await run('shell', as('always'))).asked, 1);
+  assert.equal((await run('shell')).asked, 0);
+  assert.equal((await run('shell2')).asked, 1, 'only the exact command');
+  assert.equal(saved.length, 1);
+  for (const r of h.listRules()) await h.removeRule(r.id);
+  assert.deepEqual(saved, []);
+  assert.equal((await run('shell')).asked, 1);
+  assert.equal((await run('readOut')).asked, 1);
 });

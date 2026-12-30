@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { writeOpencodeConfig, KEY_ENV } from '../providers.mjs';
 import { writeRunMeta } from '../chats.mjs';
+import { grantFor, covers, describeGrant } from '../grants.mjs';
 import { allows, LEVELS, DEFAULT_LEVEL } from '../permissions.mjs';
 
 const START_TIMEOUT_MS = 30000;
@@ -20,11 +21,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {string} o.runDir    each session gets its own dir here (config, opencode data/state; deleted on close)
  * @param {string} o.workDir   the agent's working directory
  * @param {(meta: object, dir: string) => Promise<void>} o.archive   save a stopped chat; its dir is deleted only if this resolves
+ * @param {string[]} o.protectedDirs   FieldStick's own files, which standing approvals never cover
+ * @param {(rules: object[]) => Promise<void>} o.saveRules   store this computer's "always allow" rules
  * @param {string} [o.level]   starting permission level (permissions.mjs)
  * @returns {import('./adapter.mjs').HarnessAdapter}
  */
-export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, archive, level = DEFAULT_LEVEL }) {
+export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, protectedDirs, archive, saveRules, level = DEFAULT_LEVEL }) {
   const sessions = new Map();
+  let always = []; // "always allow" rules for this computer: { id, ...grant }
+  let ruleWrites = Promise.resolve();
   const listeners = new Set();
   const dirs = new Map(); // session id -> { dir, proc }; from before the first write until the dir is removed
   const removeDir = (id) => {
@@ -84,8 +89,25 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
 
   // Show an Approve/Deny card and wait for the user.
   function ask(s, p) {
-    tool(s, p.toolId, { name: p.toolName, action: p.action, resources: p.resources, permissionId: p.id, status: 'asking' });
+    tool(s, p.toolId, { name: p.toolName, action: p.action, resources: p.resources, permissionId: p.id, status: 'asking', grant: p.call ? describeGrant(p.call.grant) : undefined });
     setState(s, 'waiting');
+  }
+
+  const permitted = (s, p) => s.approved.has(p.toolId) || allows(level, p)
+    || s.grants.some((g) => covers(g, p.call)) || always.some((g) => covers(g, p.call));
+
+  // After a level or rule change: answer every waiting card that no longer needs the user.
+  function recheck() {
+    for (const s of sessions.values()) {
+      for (const p of [...s.permissions.values()]) if (!s.closed && permitted(s, p)) allow(s, p);
+    }
+  }
+
+  // One write at a time; the list changes only once it is stored.
+  function changeRules(fn) {
+    const run = ruleWrites.then(async () => { const next = fn(always); await saveRules(next); always = next; });
+    ruleWrites = run.catch(() => {});
+    return run;
   }
 
   // Answer without the user. If opencode does not take the answer, fall back to a card.
@@ -132,8 +154,9 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
         const p = { id: d.id, ocSession: d.sessionID, toolId, action: d.action, resources: d.resources, toolName: s.tools.get(toolId)?.name ?? d.action };
         // One tool call can raise several requests (outside the workspace: external_directory, then the
         // action itself). The card shows the whole call, so one Approve covers all of them.
+        p.call = grantFor({ ...p, input: s.tools.get(toolId)?.input }, { workDir, protectedDirs });
         s.permissions.set(p.id, p);
-        if (s.approved.has(toolId) || allows(level, p)) allow(s, p); else ask(s, p);
+        if (permitted(s, p)) allow(s, p); else ask(s, p);
         break;
       }
       case 'permission.replied': {
@@ -222,7 +245,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
       dirs.get(id).proc = proc;
       const s = {
         info: { id, providerId: provider.id, model, title: saved?.title ?? `${provider.name} · ${model}`, state: 'new' },
-        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(), approved: new Set(), cards: new Map(), seq: 0, used: Boolean(saved),
+        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(), approved: new Set(), grants: [], cards: new Map(), seq: 0, used: Boolean(saved),
         auth: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`,
       };
       const cleanup = () => removeDir(id); // a failed start: nothing new to keep
@@ -265,8 +288,15 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
 
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
 
-    async approve(sessionId, permissionId) {
+    async approve(sessionId, permissionId, scope = 'once') {
       const { s, p } = pending(sessionId, permissionId);
+      if (scope !== 'once') {
+        if (!['chat', 'always'].includes(scope) || !p.call) throw new Error('this can only be approved once');
+        const rule = { id: randomUUID(), ...p.call.grant };
+        if (scope === 'always') await changeRules((list) => [...list, rule]);
+        else s.grants.push(rule);
+        return recheck(); // answers this card and any other the rule covers
+      }
       // Only when the card showed the call's input; otherwise the user approved just this one request.
       const whole = Boolean(s.tools.get(p.toolId)?.input);
       if (whole) s.approved.add(p.toolId);
@@ -279,9 +309,18 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
     setLevel(next) {
       if (!LEVELS.includes(next)) throw new Error(`unknown permission level ${next}`);
       level = next;
-      for (const s of sessions.values()) {
-        for (const p of [...s.permissions.values()]) if (!s.closed && allows(level, p)) allow(s, p);
-      }
+      recheck();
+    },
+
+    setRules(rules) { always = rules; },
+    listRules() {
+      const show = (g, extra) => ({ id: g.id, text: describeGrant(g), ...extra });
+      return [...always.map((g) => show(g, { scope: 'always' })),
+        ...[...sessions.values()].flatMap((s) => s.grants.map((g) => show(g, { scope: 'chat', chat: s.info.title })))];
+    },
+    async removeRule(id) {
+      for (const s of sessions.values()) s.grants = s.grants.filter((g) => g.id !== id);
+      if (always.some((g) => g.id === id)) await changeRules((list) => list.filter((g) => g.id !== id));
     },
 
     async abort(sessionId) {

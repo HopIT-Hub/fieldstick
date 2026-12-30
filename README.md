@@ -21,6 +21,7 @@ FieldStick is a working name.
   permission level; the rest are denied. Project-level opencode config is ignored.
 - Permission levels, above the message box (ADR 0020): **Ask** (default) asks once per tool call; **Auto** reads anywhere and
   edits the workspace, and asks for commands, web access and changes elsewhere; **Bypass all** never asks and ends when the app closes.
+  An approval can also cover the rest of the chat, or always on this computer (ADR 0023); the Allowed button lists and removes these.
 - Chats are saved on quit, encrypted with the passphrase, and reopen from the sidebar (ADR 0021). An open chat is plaintext in
   `home/run/` while in use; after a crash the next unlock encrypts it.
 - The key reaches opencode only as the env var `FIELDSTICK_API_KEY`; the generated config names the variable,

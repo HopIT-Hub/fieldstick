@@ -22,6 +22,7 @@ rem pushd gives a \\server\share path a drive letter until popd; many command-li
 pushd "%HERE%"
 if errorlevel 1 goto nodrive
 set "FIELDSTICK_ROOT=%CD%"
+set "FIELDSTICK_SHARE=%HERE%"
 echo FieldStick is on a network share. Copying the program to this computer, please wait...
 "%SystemRoot%\System32\robocopy.exe" "%HERE%app\win-%ARCH%" "%RUNDIR%" /E /R:2 /W:2 /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto nocopy

@@ -50,6 +50,9 @@ export async function openChatStore({ dir, keyFile, passphrase }) {
   const encrypt = async (data) => { const e = new Encrypter(); e.addRecipient(recipient); return e.encrypt(data); };
   const decrypt = async (f, format) => { const d = new Decrypter(); d.addIdentity(identity); return d.decrypt(fs.readFileSync(f), format); };
 
+  const rulesFile = path.join(dir, 'rules.age');
+  const allRules = async () => (fs.existsSync(rulesFile) ? JSON.parse(await decrypt(rulesFile, 'text')) : {});
+
   const store = {
     // Encrypts a stopped chat's files. Data first: a meta file always has its data.
     async save(meta, runDir) {
@@ -66,6 +69,14 @@ export async function openChatStore({ dir, keyFile, passphrase }) {
       const { id, providerId, model, title, ocSession } = meta;
       writeAtomic(file(id, 'data'), await encrypt(gzipSync(JSON.stringify({ files }))));
       writeAtomic(file(id, 'meta'), await encrypt(JSON.stringify({ id, providerId, model, title, ocSession, updated: meta.updated ?? Date.now() })));
+    },
+
+    // "Always allow" rules, per computer: a path or command on one customer's machine says nothing about the next.
+    // Encrypted like the chats, because commands can hold secrets.
+    async rules() { return (await allRules())[os.hostname()] ?? []; },
+    async saveRules(rules) {
+      const all = { ...(await allRules()), [os.hostname()]: rules };
+      writeAtomic(rulesFile, await encrypt(JSON.stringify(all)));
     },
 
     async meta(id) { return JSON.parse(await decrypt(file(id, 'meta'), 'text')); },

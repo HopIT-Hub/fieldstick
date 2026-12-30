@@ -86,6 +86,10 @@ header .right { margin-left:auto; }
 .tool-card[data-status=asking] .tool-status { display:inline; color:var(--warn); font-weight:400; margin-left:0; }
 .tool-card[data-status=asking] .tool-args:not(:empty) { display:block; }
 .tool-card[data-status=asking] .tool-actions { display:flex; }
+.tool-grant { display:none; margin:6px 0 0; color:var(--muted); font-size:12px; word-break:break-word; max-height:80px; overflow:auto; }
+.tool-card[data-status=asking] .tool-grant:not(:empty) { display:block; }
+.tool-card.once-only .approve-chat, .tool-card.once-only .approve-always { display:none; }
+.tool-actions { flex-wrap:wrap; }
 .tool-actions .approve { border-color:var(--ok); }
 .tool-actions .deny { border-color:var(--bad); }
 
@@ -93,6 +97,10 @@ header .right { margin-left:auto; }
 #perm-bar label { display:flex; gap:6px; align-items:center; color:var(--muted); }
 #perm-bar[data-level=bypass] #perm { border-color:var(--bad); color:var(--bad); }
 #perm-bar[data-level=bypass] #perm-help { color:var(--bad); }
+#perm-bar .right { margin-left:auto; padding:2px 8px; }
+.rule-row { display:flex; gap:10px; align-items:baseline; border-top:1px solid var(--line); padding:8px 0; }
+.rule-scope { flex:none; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.rule-text { flex:1; min-width:0; word-break:break-word; }
 #composer { display:flex; gap:8px; padding:8px 12px 10px; background:var(--panel); }
 #prompt { flex:1; resize:vertical; min-height:44px; }
 #composer .actions { display:flex; flex-direction:column; gap:6px; }
