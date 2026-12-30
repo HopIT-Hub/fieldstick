@@ -221,7 +221,9 @@ async function openSaved(id) {
   c.info.title = r.value.title;
   c.item.querySelector('.title').textContent = r.value.title;
   setState(id, r.value.state);
-  if (id === active) { $('messages').scrollTop = $('messages').scrollHeight; $('prompt').focus(); }
+  c.follow = true;
+  toBottom();
+  if (id === active) $('prompt').focus();
 }
 
 function addChat(info) {
@@ -235,7 +237,8 @@ function addChat(info) {
   $('sessions').prepend(item);
   const pane = el('div', 'pane hidden');
   $('messages').append(pane);
-  chats.set(info.id, { info, item, pane, texts: new Map(), tools: new Map(), ended: false });
+  chats.set(info.id, { info, item, pane, texts: new Map(), tools: new Map(), ended: false, follow: true, top: 0 });
+  resized.observe(pane);
   setState(info.id, info.state);
 }
 
@@ -260,6 +263,8 @@ function select(id) {
   $('empty').classList.add('hidden');
   for (const [cid, c] of chats) { c.pane.classList.toggle('hidden', cid !== id); c.item.classList.toggle('active', cid === id); }
   updateComposer();
+  const c = chats.get(id);
+  lastTop = $('messages').scrollTop = c.follow ? $('messages').scrollHeight : c.top;
 }
 
 function setState(id, state) {
@@ -280,11 +285,36 @@ function updateComposer() {
 
 function append(c, node) {
   c.pane.append(node);
-  scrollDown(c);
 }
 
-function scrollDown(c) {
-  if (c.pane === document.querySelector('.pane:not(.hidden)')) $('messages').scrollTop = $('messages').scrollHeight;
+// Follow new output only while the user is at the bottom. Only the user scrolling up ends it: a reply that
+// grows faster than scroll events arrive must not.
+let lastTop = 0;
+const atBottom = () => { const m = $('messages'); return m.scrollHeight - m.scrollTop - m.clientHeight < 40; };
+function toBottom() {
+  if (chats.get(active)?.follow) lastTop = $('messages').scrollTop = $('messages').scrollHeight;
+}
+$('messages').addEventListener('scroll', () => {
+  const c = chats.get(active); if (!c) return;
+  c.top = $('messages').scrollTop;
+  if (atBottom()) c.follow = true; else if (c.top < lastTop) c.follow = false;
+  lastTop = c.top;
+});
+const resized = new ResizeObserver(toBottom); // any growth: text, cards, or a smaller window
+resized.observe($('messages'));
+
+// Opening details must not move what was clicked.
+function toggleDetails(change) {
+  const c = chats.get(active);
+  c.follow = false;
+  change();
+  c.follow = atBottom();
+}
+
+// A streaming reply is parsed at most once per frame.
+function showText(m, source) {
+  m.source = source;
+  m.drawing ??= requestAnimationFrame(() => { m.drawing = null; window.renderMarkdown(m, m.source); });
 }
 
 $('composer').onsubmit = async (e) => {
@@ -294,6 +324,8 @@ $('composer').onsubmit = async (e) => {
   if (!c || !text) return;
   $('prompt').value = '';
   append(c, el('div', 'msg user', text));
+  c.follow = true;
+  toBottom();
   setState(active, 'working');
   const r = await window.fs.chat.prompt(active, text);
   if (!r.ok) { append(c, el('div', 'msg error', r.error)); setState(active, 'done'); }
@@ -309,12 +341,12 @@ function toolGroup(c) {
   const line = el('button', 'group-line');
   line.type = 'button';
   line.append(el('span', 'group-text'), el('span', 'group-bad'));
-  line.onclick = () => {
+  line.onclick = () => toggleDetails(() => {
     const open = group.classList.toggle('open');
     line.setAttribute('aria-expanded', String(open));
     const cards = group.querySelectorAll('.tool-card');
     if (cards.length === 1) cards[0].classList.toggle('open', open); // nothing to choose from: show its details too
-  };
+  });
   line.setAttribute('aria-expanded', 'false');
   group.append(line);
   append(c, group);
@@ -349,7 +381,7 @@ function toolCard(c, ev) {
     const head = el('button', 'tool-head');
     head.type = 'button';
     head.append(el('span', 'tool-name'), el('span', 'tool-target'), el('span', 'tool-status'));
-    head.onclick = () => card.classList.toggle('open');
+    head.onclick = () => toggleDetails(() => card.classList.toggle('open'));
     const actions = el('div', 'tool-actions');
     const button = (cls, label, ...args) => { const b = el('button', cls, label); b.onclick = () => decide(c, card, ...args); return b; };
     actions.append(button('approve', 'Approve once', 'approve', 'once'), button('approve-chat', 'Allow in this chat', 'approve', 'chat'),
@@ -357,7 +389,6 @@ function toolCard(c, ev) {
     card.append(head, el('pre', 'tool-args'), el('p', 'tool-grant'), actions, el('pre', 'tool-output'));
     c.tools.set(ev.toolId, card);
     toolGroup(c).append(card);
-    scrollDown(c);
   }
   return card;
 }
@@ -402,7 +433,6 @@ function renderTool(c, ev) {
   if (out) card.querySelector('.tool-output').textContent = out;
   if (ev.input) card.querySelector('.tool-target').textContent = target(ev.input);
   updateGroup(card.parentElement);
-  if (ev.status === 'asking') scrollDown(c);
 }
 
 function onChatEvent(ev) {
@@ -415,7 +445,7 @@ function onChatEvent(ev) {
     case 'text-end': {
       let m = c.texts.get(ev.messageId);
       if (!m) { m = el('div', 'msg assistant'); c.texts.set(ev.messageId, m); append(c, m); }
-      if (ev.kind === 'text') m.textContent += ev.delta; else m.textContent = ev.text;
+      showText(m, ev.kind === 'text' ? (m.source ?? '') + ev.delta : ev.text);
       break;
     }
     case 'tool': renderTool(c, ev); break;

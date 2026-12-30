@@ -63,6 +63,7 @@ npm start                               # GUI against dev-stick/
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/opencode.spec.cjs   # GUI test, stub endpoint
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/keys.spec.cjs       # GUI test, in-app key management
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/chats.spec.cjs      # GUI test, saved chats and crash recovery
+PLAYWRIGHT_PATH=<path to playwright> node tests/gui/messages.spec.cjs   # GUI test, scrolling and Markdown replies
 ```
 `npm start` on a fresh `dev-stick/` asks for a passphrase; add dev keys under Keys. `dev-stick/secrets/` is git-ignored.
 `npm run make-secrets` still encrypts a keys.json in bulk (for scripted stick builds).
