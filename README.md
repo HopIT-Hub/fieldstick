@@ -10,7 +10,8 @@ FieldStick is a working name.
 - First run asks for a passphrase. API keys are added, replaced and removed in the app (Keys button) and saved
   encrypted in `secrets/keys.age`; later runs unlock them with the passphrase into main-process memory only
   (ADR 0005, 0017). The app never shows a saved key again.
-- Chat GUI driven by opencode (ADR 0008): streaming replies, tool calls as cards with Approve and Deny,
+- Chat GUI driven by opencode (ADR 0008): streaming replies, tool calls collapsed to one line per run (click for
+  details), approvals as open cards with Approve and Deny,
   a sessions sidebar (working / waiting on you / done / saved; × deletes a chat) and a terminal
   drawer with real shells.
 - Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).

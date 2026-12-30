@@ -114,7 +114,7 @@ function filesUnder(dir) {
     await w.screenshot({ path: SHOT.replace(/(\.png)?$/, '-asking.png') });
     step('approve card shown');
     await card('approved').locator('.approve').click();
-    await card('approved').and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await card('approved').and(w.locator('[data-status="done"]')).waitFor({ state: 'attached', timeout: 30000 });
     await w.locator('.msg.assistant', { hasText: 'FINAL: tool said' }).waitFor({ timeout: 30000 });
     await w.waitForSelector('.session.active[data-state="done"]');
     assert.equal(fs.readFileSync(path.join(work, 'approved.txt'), 'utf8').trim(), 'FIELDSTICK_OK');
@@ -136,7 +136,7 @@ function filesUnder(dir) {
     await card('denied').and(w.locator('[data-status="asking"]')).waitFor({ timeout: 30000 });
     step('deny card shown');
     await card('denied').locator('.deny').click();
-    await card('denied').and(w.locator('[data-status="denied"]')).waitFor({ timeout: 30000 });
+    await card('denied').and(w.locator('[data-status="denied"]')).waitFor({ state: 'attached', timeout: 30000 });
     await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
     assert.ok(!fs.existsSync(path.join(work, 'denied.txt')), 'denied tool ran');
 
@@ -156,11 +156,11 @@ function filesUnder(dir) {
     assert.equal(await card('switched').getAttribute('data-status'), 'asking', 'cancelled Bypass still ran the tool');
     w.once('dialog', (d) => d.accept());
     await w.selectOption('#perm', 'bypass');
-    await card('switched').and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await card('switched').and(w.locator('[data-status="done"]')).waitFor({ state: 'attached', timeout: 30000 });
     await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
     await w.fill('#prompt', 'please run:bypassed');
     await w.click('#send');
-    await card('bypassed').and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await card('bypassed').and(w.locator('[data-status="done"]')).waitFor({ state: 'attached', timeout: 30000 });
     await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
     await w.screenshot({ path: SHOT.replace(/(\.png)?$/, '-bypass.png') });
     assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).permissionLevel, 'auto', 'Bypass must not be remembered');

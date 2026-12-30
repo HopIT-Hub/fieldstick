@@ -261,6 +261,10 @@ function updateComposer() {
 
 function append(c, node) {
   c.pane.append(node);
+  scrollDown(c);
+}
+
+function scrollDown(c) {
   if (c.pane === document.querySelector('.pane:not(.hidden)')) $('messages').scrollTop = $('messages').scrollHeight;
 }
 
@@ -278,13 +282,55 @@ $('composer').onsubmit = async (e) => {
 $('prompt').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); } };
 $('stop').onclick = () => { if (active) window.fs.chat.abort(active); };
 
+// Tool calls in a row share one collapsed line. A call that needs approval shows by itself (styles.css).
+function toolGroup(c) {
+  const last = c.pane.lastElementChild;
+  if (last?.classList.contains('tool-group')) return last;
+  const group = el('div', 'tool-group');
+  const line = el('button', 'group-line');
+  line.type = 'button';
+  line.append(el('span', 'group-text'), el('span', 'group-bad'));
+  line.onclick = () => {
+    const open = group.classList.toggle('open');
+    line.setAttribute('aria-expanded', String(open));
+    const cards = group.querySelectorAll('.tool-card');
+    if (cards.length === 1) cards[0].classList.toggle('open', open); // nothing to choose from: show its details too
+  };
+  line.setAttribute('aria-expanded', 'false');
+  group.append(line);
+  append(c, group);
+  return group;
+}
+
+function updateGroup(group) {
+  const cards = [...group.querySelectorAll('.tool-card')];
+  const text = (card) => [card.querySelector('.tool-name').textContent, card.querySelector('.tool-target').textContent].filter(Boolean).join(' ');
+  const busy = cards.findLast((k) => ['pending', 'called', 'running'].includes(k.dataset.status));
+  const counts = new Map();
+  for (const k of cards) { const n = k.querySelector('.tool-name').textContent; counts.set(n, (counts.get(n) ?? 0) + 1); }
+  group.classList.toggle('busy', Boolean(busy));
+  group.querySelector('.group-text').textContent = busy ? `${text(busy)}…`
+    : cards.length === 1 ? text(cards[0])
+      : `${cards.length} actions: ${[...counts].map(([n, k]) => (k > 1 ? `${n} ×${k}` : n)).join(', ')}`;
+  const bad = ['failed', 'denied'].map((st) => [cards.filter((k) => k.dataset.status === st).length, st]).filter(([n]) => n);
+  group.querySelector('.group-bad').textContent = bad.map(([n, st]) => (cards.length === 1 ? st : `${n} ${st}`)).join(', ');
+}
+
+// The one detail worth seeing on a collapsed line.
+function target(input = {}) {
+  const v = input.command ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.name;
+  return typeof v === 'string' ? v.split('\n')[0].slice(0, 200) : '';
+}
+
 function toolCard(c, ev) {
   let card = c.tools.get(ev.toolId);
   if (!card) {
     card = el('div', 'tool-card');
     card.dataset.toolId = ev.toolId;
-    const head = el('div', 'tool-head');
-    head.append(el('span', 'tool-name'), el('span', 'tool-status'));
+    const head = el('button', 'tool-head');
+    head.type = 'button';
+    head.append(el('span', 'tool-name'), el('span', 'tool-target'), el('span', 'tool-status'));
+    head.onclick = () => card.classList.toggle('open');
     const actions = el('div', 'tool-actions');
     const approve = el('button', 'approve', 'Approve');
     const deny = el('button', 'deny', 'Deny');
@@ -293,7 +339,8 @@ function toolCard(c, ev) {
     actions.append(approve, deny);
     card.append(head, el('pre', 'tool-args'), actions, el('pre', 'tool-output'));
     c.tools.set(ev.toolId, card);
-    append(c, card);
+    toolGroup(c).append(card);
+    scrollDown(c);
   }
   return card;
 }
@@ -333,6 +380,9 @@ function renderTool(c, ev) {
   }
   const out = ev.output ?? ev.error;
   if (out) card.querySelector('.tool-output').textContent = out;
+  if (ev.input) card.querySelector('.tool-target').textContent = target(ev.input);
+  updateGroup(card.parentElement);
+  if (ev.status === 'asking') scrollDown(c);
 }
 
 function onChatEvent(ev) {

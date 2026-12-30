@@ -57,18 +57,34 @@ header .right { margin-left:auto; }
 .msg.error { align-self:stretch; color:var(--bad); border:1px solid var(--bad); }
 .msg.notice { align-self:stretch; color:var(--warn); border:1px dashed var(--warn); }
 
-.tool-card { align-self:stretch; border:1px solid var(--line); border-left:3px solid var(--muted); border-radius:6px; padding:8px 10px; background:#181b20; }
-.tool-card[data-status=asking] { border-left-color:var(--warn); }
+.tool-group { align-self:stretch; display:flex; flex-direction:column; gap:4px; min-width:0; }
+.group-line, .tool-head { display:flex; gap:8px; align-items:baseline; width:100%; min-width:0; border:none; background:none; padding:1px 4px; text-align:left; color:var(--muted); font-size:12px; }
+.group-line:hover, .tool-head:hover { color:var(--fg); }
+.group-line::before, .tool-head::before { content:'▸'; flex:none; font-size:10px; }
+.tool-group.open > .group-line::before, .tool-card.open > .tool-head::before { content:'▾'; }
+.tool-group.busy > .group-line::before { content:'●'; color:var(--accent); }
+.group-text, .tool-target { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.group-bad { flex:none; color:var(--bad); }
+.tool-group:not(.open) > .tool-card:not([data-status=asking]) { display:none; }
+.tool-group:has(> .tool-card[data-status=asking]:only-of-type) > .group-line { display:none; }
+
+.tool-card { margin-left:14px; border-left:2px solid var(--line); padding-left:6px; min-width:0; }
 .tool-card[data-status=running] { border-left-color:var(--accent); }
-.tool-card[data-status=done] { border-left-color:var(--ok); }
 .tool-card[data-status=failed], .tool-card[data-status=denied] { border-left-color:var(--bad); }
-.tool-head { display:flex; gap:10px; align-items:baseline; }
-.tool-name { font-weight:600; font-family:Menlo, Consolas, monospace; }
-.tool-status { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
-.tool-card pre { margin:6px 0 0; font:12px/1.35 Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; color:#c9ced6; }
-.tool-card pre:empty { display:none; }
-.tool-output { border-top:1px dashed var(--line); padding-top:6px; }
-.tool-actions { display:none; gap:8px; margin-top:8px; }
+.tool-name, .tool-status { flex:none; }
+.tool-target { font-family:Menlo, Consolas, monospace; font-size:11px; }
+.tool-status { display:none; margin-left:auto; font-size:11px; }
+.tool-card[data-status=failed] .tool-status, .tool-card[data-status=denied] .tool-status { display:inline; color:var(--bad); }
+.tool-card pre { display:none; margin:4px 0; padding:6px 8px; max-height:260px; overflow:auto; background:#181b20; border-radius:5px; font:12px/1.35 Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; color:#c9ced6; }
+.tool-card.open pre:not(:empty) { display:block; }
+.tool-actions { display:none; gap:8px; margin:6px 0 2px; }
+
+/* Waiting on the user: always open, and shows everything Approve covers. */
+.tool-card[data-status=asking] { margin:4px 0; border:1px solid var(--line); border-left:3px solid var(--warn); border-radius:6px; padding:8px 10px; background:#181b20; }
+.tool-card[data-status=asking] .tool-head { color:var(--fg); font-size:13px; font-weight:600; }
+.tool-card[data-status=asking] .tool-head::before, .tool-card[data-status=asking] .tool-target { display:none; }
+.tool-card[data-status=asking] .tool-status { display:inline; color:var(--warn); font-weight:400; margin-left:0; }
+.tool-card[data-status=asking] .tool-args:not(:empty) { display:block; }
 .tool-card[data-status=asking] .tool-actions { display:flex; }
 .tool-actions .approve { border-color:var(--ok); }
 .tool-actions .deny { border-color:var(--bad); }

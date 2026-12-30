@@ -43,7 +43,7 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive
     const card = w.locator('.pane:not(.hidden) .tool-card', { has: w.locator('.tool-args', { hasText: `${name}.txt` }) });
     await card.and(w.locator('[data-status="asking"]')).waitFor({ timeout: 30000 });
     await card.locator('.approve').click();
-    await card.and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await card.and(w.locator('[data-status="done"]')).waitFor({ state: 'attached', timeout: 30000 });
     await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
     assert.ok(fs.existsSync(path.join(stick, 'home', 'workspace', `${name}.txt`)), `${name} did not run in this stick's workspace`);
   };
@@ -74,6 +74,11 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive
     assert.equal(await w.locator('.pane:not(.hidden) .msg.user').textContent(), 'please run:first');
     assert.equal(await w.locator('.pane:not(.hidden) .tool-card[data-status="done"]').count(), 1);
     assert.equal(await w.locator('.pane:not(.hidden) .msg.assistant', { hasText: 'FINAL' }).count(), 1);
+    const card = w.locator('.pane:not(.hidden) .tool-card');
+    assert.equal(await card.isVisible(), false, 'a finished tool call must start collapsed');
+    assert.match(await w.textContent('.pane:not(.hidden) .group-text'), /^Run command echo FIELDSTICK_OK/);
+    await w.click('.pane:not(.hidden) .group-line');
+    assert.ok(await card.locator('.tool-args').isVisible(), 'click must show the details');
     await run('second');
     const last = JSON.stringify(stub.log.filter((r) => r.body.tools?.length).at(-1).body.messages);
     assert.ok(last.includes('run:first') && last.includes('run:second'), 'the model did not get the earlier conversation');
