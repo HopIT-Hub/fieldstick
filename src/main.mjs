@@ -8,6 +8,7 @@ import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot
 import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
 import { unlock, save } from './secrets.mjs';
 import { loadProviders, fetchModels } from './providers.mjs';
+import { openLog, log, logCrashes } from './log.mjs';
 import { openChatStore } from './chats.mjs';
 import { loadLevel, saveLevel } from './permissions.mjs';
 import { createOpencodeAdapter } from './harness/opencode.mjs';
@@ -20,7 +21,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const hostState = recordHostState(app); // before redirectElectronPaths changes this process's XDG vars (dev and direct launches; launch.sh already points them at the stick)
 const paths = stickPaths(resolveStickRoot(app));
 redirectElectronPaths(app, paths);
-app.on('quit', () => cleanupHostTraces()); // 'quit' also fires after app.exit()
+openLog(paths.logs);
+logCrashes(app);
+log('start', { version: app.getVersion(), os: `${process.platform} ${process.getSystemVersion()}`, root: paths.root, exe: process.execPath });
+app.on('quit', (_e, code) => { log('quit', String(code)); cleanupHostTraces(); }); // 'quit' also fires after app.exit()
 const SMOKE = process.argv.includes('--smoke');
 
 let keys = null;          // decrypted keys, main process memory only
@@ -81,7 +85,7 @@ function spawn(win, { cols = 100, rows = 30 }) {
 function registerIpc(win) {
   // Errors come back to the renderer as { ok: false, error }.
   const call = (fn) => async (_e, ...args) => {
-    try { return { ok: true, value: await fn(...args) }; } catch (err) { return { ok: false, error: String(err.message ?? err) }; }
+    try { return { ok: true, value: await fn(...args) }; } catch (err) { log('error', String(err.message ?? err)); return { ok: false, error: String(err.message ?? err) }; }
   };
   ipcMain.handle('app:info', () => ({
     root: paths.root, platform: process.platform, arch: process.arch,
@@ -158,6 +162,7 @@ async function openChats() {
     const failed = await chats.recover(paths.run, (id) => live.has(id));
     chatsProblem = failed.length ? `Some chats could not be recovered: ${failed.join('; ')}` : null;
   } catch (err) { chatsProblem = `Saved chats are not available: ${err.message ?? err}`; }
+  if (chatsProblem) log('saved-chats', chatsProblem);
 }
 
 // Only keyRefs named in providers.json, and only after this launch unlocked or created keys.age with its passphrase.
@@ -203,6 +208,8 @@ app.whenReady().then(() => {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   registerIpc(win);
+  win.webContents.once('did-finish-load', () => log('window-ready'));
+  win.webContents.on('did-fail-load', (_e, code, text) => log('window-load-failed', `${code} ${text}`));
   win.loadFile(path.join(here, 'renderer', 'index.html'));
 });
 

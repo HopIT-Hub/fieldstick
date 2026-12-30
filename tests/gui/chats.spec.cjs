@@ -100,6 +100,10 @@ const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true, recursive
     assert.deepEqual(fs.readdirSync(path.join(stick, 'home', 'chats')), []);
     await app.close();
     step('delete asks first, then removes the saved copy');
+    const logText = fs.readFileSync(path.join(stick, 'home', 'logs', 'fieldstick.log'), 'utf8');
+    assert.equal(logText.match(/ window-ready /g).length, 3);
+    assert.ok(!logText.includes(passphrase) && !logText.includes('please run:'), 'the log holds chat text or the passphrase');
+    step('log: starts recorded, no chat text');
     console.log(JSON.stringify({ ok: true }));
   } finally {
     await app?.close().catch(() => {});

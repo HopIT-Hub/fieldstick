@@ -318,7 +318,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
     const { data: info } = await api(s, 'GET', `/api/session/${s.ocSession}`);
     if (info.title) s.info.title = info.title;
     // The stick can have another path on this machine (D:\\ or /Volumes/...).
-    if (info.location?.directory !== workDir) await api(s, 'POST', `/api/session/${s.ocSession}/move`, { directory: workDir });
+    if (!samePath(info.location?.directory, workDir)) await api(s, 'POST', `/api/session/${s.ocSession}/move`, { directory: workDir });
     const messages = [];
     for (let q = 'limit=100&order=asc'; q;) {
       const page = await api(s, 'GET', `/api/session/${s.ocSession}/message?${q}`);
@@ -340,6 +340,9 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
     await api(s, 'POST', `/api/session/${p.ocSession}/permission/${p.id}/reply`, { decision });
   }
 }
+
+// opencode stores Windows paths with forward slashes.
+const samePath = (a, b) => typeof a === 'string' && a.replaceAll('\\', '/') === b.replaceAll('\\', '/');
 
 // A stored message as the events the GUI would have received live.
 function replay(sessionId, m) {
