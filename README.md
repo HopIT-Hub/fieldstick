@@ -1,7 +1,7 @@
 # FieldStick
 
 A portable agent app that runs straight off a USB stick on a customer's machine.
-Nothing is copied or installed on the host. One identical UI on Windows, macOS and Linux.
+Nothing is copied or installed on the host, except a temporary copy of the program when it starts from a network share (ADR 0022). One identical UI on Windows, macOS and Linux.
 
 Status: **prototype** (Skunkworks). Decisions in `docs/decisions/`, research in `docs/research/`.
 FieldStick is a working name.
@@ -42,6 +42,8 @@ FieldStick is a working name.
 - Offline engine: deferred to Skootr 2stroke (ADR 0010).
 
 ## Known host writes
+- Windows, from a network share only: `%TEMP%\FieldStick-app-*` while running. Errors and starts are logged on the stick in
+  `home/logs/fieldstick.log`.
 - macOS: the user-defaults domain `<bundle-id>.plist` (StoreKit creates it at startup). `src/hosttrace.mjs`
   removes it on quit if this launch created it. It stays after a crash or force quit.
 - Windows: `src/hosttrace.mjs` lists the paths removed on quit. Linux: `launch.sh` points HOME and XDG at the stick

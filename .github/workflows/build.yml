@@ -56,6 +56,20 @@ jobs:
           FIELDSTICK_ROOT="$RUNNER_TEMP/stick" $wrap "${{ matrix.exe }}" --smoke $flags > smoke.txt 2>&1 || true
           cat smoke.txt
           node -e "$SMOKE_CHECK" smoke.txt
+      - name: Launcher from a network share (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stick = Join-Path $env:RUNNER_TEMP 'share stick'
+          New-Item -ItemType Directory -Force "$stick/app", "$stick/config" | Out-Null
+          Copy-Item -Recurse dist/win-unpacked "$stick/app/win-x64"
+          Copy-Item launchers/launch.cmd $stick
+          Copy-Item dev-stick/config/* "$stick/config"
+          $unc = '\\localhost\' + $stick.Replace(':', '$')
+          cmd /c "`"$unc\launch.cmd`" --smoke"
+          if ($LASTEXITCODE -ne 0) { throw "launcher exit code $LASTEXITCODE" }
+          if (Get-ChildItem $env:TEMP -Filter 'FieldStick-*') { throw 'temporary copy left behind' }
+          if (-not (Select-String -Quiet 'FieldStick-app-' "$stick/home/logs/fieldstick.log")) { throw 'did not run from the temporary copy' }
       - uses: actions/upload-artifact@v7
         with:
           name: fieldstick-${{ matrix.key }}

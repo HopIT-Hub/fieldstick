@@ -10,6 +10,7 @@ import { writeRunMeta } from '../chats.mjs';
 import { allows, LEVELS, DEFAULT_LEVEL } from '../permissions.mjs';
 
 const START_TIMEOUT_MS = 30000;
+const ENTRYPOINT_NOT_FOUND = 0xC0000139; // Windows: the binary needs a system function this version lacks
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -178,7 +179,9 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, 
       const fail = (msg) => { clearTimeout(timer); reject(new Error(`${msg}${stderr ? `: ${stderr.trim()}` : ''}`)); };
       const timer = setTimeout(() => fail('opencode did not start in time'), START_TIMEOUT_MS);
       proc.on('error', (err) => fail(`cannot run opencode (${err.message})`));
-      proc.on('exit', (code) => fail(`opencode exited with code ${code}`));
+      proc.on('exit', (code) => fail(code === ENTRYPOINT_NOT_FOUND
+        ? 'this Windows version is too old to run chats; use Windows 10 version 1809, Windows Server 2019 or later'
+        : `opencode exited with code ${code}`));
       proc.stdout.on('data', (d) => {
         out += d;
         const m = out.match(/\{"url":"(http:\/\/127\.0\.0\.1:\d+)"\}/); // --stdio prints {"url": ...} once listening
