@@ -16,7 +16,10 @@ FieldStick is a working name.
 - Provider registry: any Anthropic- or OpenAI-compatible endpoint, several at once, picked per chat (ADR 0004).
   Model lists can be typed or fetched live (↻).
 - Each chat runs its own `opencode serve` from the stick, bound to 127.0.0.1 on a random port, behind a random
-  per-launch password. Allowed tools ask for approval on every call; the rest are denied. Project-level opencode config is ignored.
+  per-launch password. Allowed tools are checked on every call against the
+  permission level; the rest are denied. Project-level opencode config is ignored.
+- Permission levels, above the message box (ADR 0020): **Ask** (default) asks once per tool call; **Auto** reads anywhere and
+  edits the workspace, and asks for commands, web access and changes elsewhere; **Bypass all** never asks and ends when the app closes.
 - The key reaches opencode only as the env var `FIELDSTICK_API_KEY`; the generated config names the variable,
   never the key, and is deleted when the chat closes.
 - All app state, shells and opencode data live under `<stick>/home/`. Host provider variables
@@ -49,6 +52,7 @@ npm install
 npm run rebuild                         # rebuild node-pty for Electron
 npm run fetch-bins                      # opencode into dev-stick/bin (pinned, SHA-256 checked)
 npm run smoke                           # headless check: paths, PTY env, host-var stripping
+npm test                                # permission levels: policy, and real opencode with a stub model
 npm start                               # GUI against dev-stick/
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/opencode.spec.cjs   # GUI test, stub endpoint
 PLAYWRIGHT_PATH=<path to playwright> node tests/gui/keys.spec.cjs       # GUI test, in-app key management

@@ -73,7 +73,11 @@ header .right { margin-left:auto; }
 .tool-actions .approve { border-color:var(--ok); }
 .tool-actions .deny { border-color:var(--bad); }
 
-#composer { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--line); background:var(--panel); }
+#perm-bar { display:flex; gap:10px; align-items:center; padding:8px 12px 0; border-top:1px solid var(--line); background:var(--panel); }
+#perm-bar label { display:flex; gap:6px; align-items:center; color:var(--muted); }
+#perm-bar[data-level=bypass] #perm { border-color:var(--bad); color:var(--bad); }
+#perm-bar[data-level=bypass] #perm-help { color:var(--bad); }
+#composer { display:flex; gap:8px; padding:8px 12px 10px; background:var(--panel); }
 #prompt { flex:1; resize:vertical; min-height:44px; }
 #composer .actions { display:flex; flex-direction:column; gap:6px; }
 

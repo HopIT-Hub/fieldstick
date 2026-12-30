@@ -22,6 +22,11 @@ contextBridge.exposeInMainWorld('fs', {
     close: (id) => ipcRenderer.invoke('chat:close', id),
     onEvent: (cb) => ipcRenderer.on('chat:event', (_e, ev) => cb(ev)),
   },
+  // Permission level for all chats: ask | auto | bypass (ADR 0020).
+  permissions: {
+    get: () => ipcRenderer.invoke('permissions:get'),
+    set: (level) => ipcRenderer.invoke('permissions:set', level),
+  },
   // Terminal drawer: plain shells on a PTY.
   pty: {
     start: (opts) => ipcRenderer.invoke('pty:start', opts),

@@ -36,6 +36,14 @@
       <aside id="sessions"></aside>
       <main id="chat">
         <div id="messages"><p id="empty" class="muted">Pick a provider and model, then press New chat.</p></div>
+        <div id="perm-bar">
+          <label>Permissions <select id="perm">
+            <option value="ask">Ask</option>
+            <option value="auto">Auto</option>
+            <option value="bypass">Bypass all</option>
+          </select></label>
+          <span id="perm-help" class="muted"></span>
+        </div>
         <form id="composer">
           <textarea id="prompt" rows="3" placeholder="Ask the agent… (Enter sends, Shift+Enter for a new line)" disabled></textarea>
           <div class="actions">

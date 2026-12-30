@@ -46,8 +46,10 @@
  * @property {(opts: StartOptions) => Promise<SessionInfo>} startSession
  * @property {(sessionId: string, text: string) => Promise<void>} sendPrompt
  * @property {(cb: (ev: HarnessEvent) => void) => () => void} onEvent   returns an unsubscribe function
- * @property {(sessionId: string, permissionId: string) => Promise<void>} approve   allow this one call
+ * @property {(sessionId: string, permissionId: string) => Promise<void>} approve   allow this one tool call (all its requests)
  * @property {(sessionId: string, permissionId: string) => Promise<void>} deny      reject it (the turn ends)
+ * @property {() => string} getLevel   permission level: ask | auto | bypass (permissions.mjs)
+ * @property {(level: string) => void} setLevel   applies to every open chat at once
  * @property {(sessionId: string) => Promise<void>} abort   interrupt the running turn
  * @property {() => SessionInfo[]} listSessions
  * @property {(sessionId: string) => Promise<void>} closeSession   stop the session and remove its files

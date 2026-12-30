@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { writeOpencodeConfig, KEY_ENV } from '../providers.mjs';
+import { allows, LEVELS, DEFAULT_LEVEL } from '../permissions.mjs';
 
 const START_TIMEOUT_MS = 30000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -16,9 +17,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {(extra: object) => object} o.sessionEnv  main.mjs's env builder (stick HOME/XDG/TMP, host provider vars stripped)
  * @param {string} o.runDir    each session gets its own dir here (config, opencode data/state; deleted on close)
  * @param {string} o.workDir   the agent's working directory
+ * @param {string} [o.level]   starting permission level (permissions.mjs)
  * @returns {import('./adapter.mjs').HarnessAdapter}
  */
-export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }) {
+export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir, level = DEFAULT_LEVEL }) {
   const sessions = new Map();
   const listeners = new Set();
   const dirs = new Map(); // session id -> { dir, proc }; from before the first write until the dir is removed
@@ -42,8 +44,9 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
   }
 
   function tool(s, toolId, patch) {
-    const t = { ...(s.tools.get(toolId) ?? {}), ...patch };
-    if (s.tools.get(toolId)?.status === 'denied' && patch.status !== 'asking') t.status = 'denied'; // keep the user's verdict visible
+    const old = patch.status === 'pending' ? undefined : s.tools.get(toolId); // pending = a new call, even if the model reused an ID
+    const t = { ...(old ?? {}), ...patch };
+    if (old?.status === 'denied' && patch.status !== 'asking') t.status = 'denied'; // keep the user's verdict visible
     s.tools.set(toolId, t);
     emit({ kind: 'tool', sessionId: s.info.id, toolId, ...t });
   }
@@ -65,9 +68,31 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
     emit({ kind: 'error', sessionId: s.info.id, message });
   }
 
+  // Show an Approve/Deny card and wait for the user.
+  function ask(s, p) {
+    tool(s, p.toolId, { name: p.toolName, action: p.action, resources: p.resources, permissionId: p.id, status: 'asking' });
+    setState(s, 'waiting');
+  }
+
+  // Answer without the user. If opencode does not take the answer, fall back to a card.
+  function allow(s, p) {
+    tool(s, p.toolId, { name: p.toolName, status: 'running', permissionId: undefined });
+    send(s, p, 'once').catch(() => { if (!s.closed && s.permissions.has(p.id)) ask(s, p); });
+  }
+
   function handle(s, e) {
     const d = e.data ?? {};
+    // Models can reuse a call ID (Kimi numbers them), and a subagent has its own numbering.
+    const call = (id) => `${d.sessionID}:${id}`;
     const root = d.sessionID === s.ocSession;
+    // The turn is over (Stop, or an error): requests it left open can no longer be answered.
+    if (/^session\.execution\.(succeeded|failed|interrupted)$/.test(e.type)) {
+      for (const p of [...s.permissions.values()]) {
+        if (p.ocSession !== d.sessionID) continue;
+        s.permissions.delete(p.id);
+        tool(s, p.toolId, { status: 'denied', permissionId: undefined });
+      }
+    }
     const id = s.info.id;
     switch (e.type) {
       case 'server.connected': s.connected(); break;
@@ -80,17 +105,20 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
       case 'session.text.delta': if (root) emit({ kind: 'text', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, delta: d.delta }); break;
       case 'session.text.ended': if (root) emit({ kind: 'text-end', sessionId: id, messageId: `${d.assistantMessageID}:${d.ordinal}`, text: d.text }); break;
       case 'session.step.failed': if (d.error && d.error.type !== 'aborted') error(s, d.error.message); break;
-      case 'session.tool.input.started': tool(s, d.id, { name: d.name, status: 'pending' }); break;
-      case 'session.tool.called': tool(s, d.id, { input: d.input, status: 'called' }); break;
+      case 'session.tool.input.started': s.approved.delete(call(d.id)); tool(s, call(d.id), { name: d.name, status: 'pending' }); break;
+      case 'session.tool.called': tool(s, call(d.id), { input: d.input, status: 'called' }); break;
       case 'session.tool.success':
-        tool(s, d.id, { status: 'done', output: (d.content ?? []).map((c) => c.text ?? c.uri ?? '').join('\n') }); break;
-      case 'session.tool.failed': tool(s, d.id, { status: 'failed', error: d.error?.message }); break;
+        s.approved.delete(call(d.id));
+        tool(s, call(d.id), { status: 'done', output: (d.content ?? []).map((c) => c.text ?? c.uri ?? '').join('\n') }); break;
+      case 'session.tool.failed': s.approved.delete(call(d.id)); tool(s, call(d.id), { status: 'failed', error: d.error?.message }); break;
       case 'permission.asked': {
         // Not every request comes from a tool call (e.g. external_directory); those get a card of their own.
-        const toolId = d.source?.id ?? d.id;
-        s.permissions.set(d.id, { ocSession: d.sessionID, toolId });
-        tool(s, toolId, { name: s.tools.get(toolId)?.name ?? d.action, action: d.action, resources: d.resources, permissionId: d.id, status: 'asking' });
-        setState(s, 'waiting');
+        const toolId = call(d.source?.id ?? d.id);
+        const p = { id: d.id, ocSession: d.sessionID, toolId, action: d.action, resources: d.resources, toolName: s.tools.get(toolId)?.name ?? d.action };
+        // One tool call can raise several requests (outside the workspace: external_directory, then the
+        // action itself). The card shows the whole call, so one Approve covers all of them.
+        s.permissions.set(p.id, p);
+        if (s.approved.has(toolId) || allows(level, p)) allow(s, p); else ask(s, p);
         break;
       }
       case 'permission.replied': {
@@ -174,7 +202,7 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
       dirs.get(id).proc = proc;
       const s = {
         info: { id, providerId: provider.id, model, title: `${provider.name} · ${model}`, state: 'new' },
-        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(),
+        proc, closed: false, abort: new AbortController(), tools: new Map(), permissions: new Map(), approved: new Set(),
         auth: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`,
       };
       const cleanup = () => removeDir(id);
@@ -212,8 +240,24 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
 
     onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
 
-    async approve(sessionId, permissionId) { await reply(sessionId, permissionId, 'once'); },
-    async deny(sessionId, permissionId) { await reply(sessionId, permissionId, 'reject'); },
+    async approve(sessionId, permissionId) {
+      const { s, p } = pending(sessionId, permissionId);
+      // Only when the card showed the call's input; otherwise the user approved just this one request.
+      const whole = Boolean(s.tools.get(p.toolId)?.input);
+      if (whole) s.approved.add(p.toolId);
+      try { await send(s, p, 'once'); } catch (err) { s.approved.delete(p.toolId); throw err; }
+    },
+    async deny(sessionId, permissionId) { const { s, p } = pending(sessionId, permissionId); await send(s, p, 'reject'); },
+
+    getLevel() { return level; },
+    // Applies to every open chat at once, including cards that are waiting now.
+    setLevel(next) {
+      if (!LEVELS.includes(next)) throw new Error(`unknown permission level ${next}`);
+      level = next;
+      for (const s of sessions.values()) {
+        for (const p of [...s.permissions.values()]) if (!s.closed && allows(level, p)) allow(s, p);
+      }
+    },
 
     async abort(sessionId) {
       const s = sessions.get(sessionId);
@@ -239,10 +283,14 @@ export function createOpencodeAdapter({ binLookup, sessionEnv, runDir, workDir }
     async dispose() { await Promise.all([...sessions.keys()].map((id) => this.closeSession(id))); },
   };
 
-  async function reply(sessionId, permissionId, decision) {
+  function pending(sessionId, permissionId) {
     const s = sessions.get(sessionId);
     const p = s?.permissions.get(permissionId);
     if (!p) throw new Error('no such pending permission');
-    await api(s, 'POST', `/api/session/${p.ocSession}/permission/${permissionId}/reply`, { decision });
+    return { s, p };
+  }
+
+  async function send(s, p, decision) {
+    await api(s, 'POST', `/api/session/${p.ocSession}/permission/${p.id}/reply`, { decision });
   }
 }

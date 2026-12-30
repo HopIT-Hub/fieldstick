@@ -36,6 +36,7 @@ async function init() {
     $('unlock').classList.add('hidden');
     $('main').classList.remove('hidden');
     await loadProviders();
+    await loadPermissions();
     const k = await window.fs.keys.list();
     if (k.ok && k.value.length && !k.value.some((x) => x.set)) await openKeys(); // nothing usable yet
   };
@@ -138,6 +139,33 @@ $('refresh').onclick = async () => {
   if (!r.ok) { $('status').textContent = `Model list failed: ${r.error}`; return; }
   setModels([...new Set([...r.models, ...p.models])], $('model').value || p.defaultModel);
   $('status').textContent = `${r.models.length} models from ${p.baseUrl}`;
+};
+
+// --- permission level: one setting for every chat (ADR 0020) ---
+const PERM_HELP = {
+  ask: 'Asks before every action.',
+  auto: 'Reads any file and edits the workspace without asking. Asks for commands, web access and changes elsewhere.',
+  bypass: 'Never asks. The agent can run any command on this computer. Turns off when FieldStick closes.',
+};
+let permLevel = 'ask';
+
+function showLevel(level) {
+  permLevel = level;
+  $('perm').value = level;
+  $('perm-bar').dataset.level = level;
+  $('perm-help').textContent = PERM_HELP[level];
+}
+
+async function loadPermissions() {
+  const r = await window.fs.permissions.get();
+  if (r.ok) showLevel(r.value);
+}
+
+$('perm').onchange = async () => {
+  const next = $('perm').value;
+  if (next === 'bypass' && !confirm('Bypass all permissions?\n\nEvery chat can run commands and change or delete files on this computer without asking.')) { showLevel(permLevel); return; }
+  const r = await window.fs.permissions.set(next);
+  if (r.ok) showLevel(next); else { showLevel(permLevel); $('perm-help').textContent = `Not changed: ${r.error}`; }
 };
 
 // --- chat sessions ---
@@ -255,18 +283,25 @@ async function decide(c, card, verdict) {
   if (!r.ok) { for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false; append(c, el('div', 'msg error', r.error)); }
 }
 
+const ACTION_LABEL = { shell: 'Run command', read: 'Read file', write: 'Write file', edit: 'Edit file', glob: 'Find files', grep: 'Search in files',
+  webfetch: 'Open web page', websearch: 'Search the web', subagent: 'Start subagent', skill: 'Use skill', external_directory: 'Use folder outside the workspace' };
+
+// The whole call in plain text: Approve covers all of it, so every input field is shown.
+function describe(ev) {
+  const lines = [];
+  if (ev.action === 'external_directory') lines.push(`outside the workspace: ${(ev.resources ?? []).join(', ')}`);
+  if (ev.input) for (const [k, v] of Object.entries(ev.input)) lines.push(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
+  else if (ev.action !== 'external_directory' && ev.resources) lines.push(`${ev.action}: ${ev.resources.join(', ')}`);
+  return lines.join('\n');
+}
+
 function renderTool(c, ev) {
   const card = toolCard(c, ev);
   card.dataset.status = ev.status;
-  // While asking, show what the approval covers (the permission's action and resources), not only the
-  // tool's input: one tool call can ask for a different action than its name suggests.
-  const asking = ev.status === 'asking' && ev.action;
-  const name = ev.name ?? 'tool';
-  card.querySelector('.tool-name').textContent = !asking ? name : ev.action === name ? name : `${ev.action} (${name})`;
+  card.querySelector('.tool-name').textContent = ACTION_LABEL[ev.name] ?? ev.name ?? 'tool';
   card.querySelector('.tool-status').textContent = TOOL_LABEL[ev.status] ?? ev.status;
-  const args = asking ? { action: ev.action, resources: ev.resources ?? [], ...(ev.input ? { input: ev.input } : {}) }
-    : ev.input ?? (ev.resources ? { [ev.action ?? 'resources']: ev.resources } : undefined);
-  if (args) card.querySelector('.tool-args').textContent = JSON.stringify(args, null, 2);
+  const args = describe(ev);
+  if (args) card.querySelector('.tool-args').textContent = args;
   if (ev.status === 'asking' && ev.permissionId) {
     card.dataset.permissionId = ev.permissionId;
     for (const b of card.querySelectorAll('.tool-actions button')) b.disabled = false;

@@ -34,7 +34,8 @@ export async function fetchModels(provider, key) {
 
 export const KEY_ENV = 'FIELDSTICK_API_KEY';
 
-// Each of these is checked with permission.assert on every call, so `ask` means an Approve/Deny card.
+// Each of these is checked with permission.assert on every call, so `ask` reaches FieldStick, which
+// answers it or shows an Approve/Deny card, depending on the permission level (permissions.mjs).
 // Covers the read, write/edit, glob, grep, shell, webfetch, websearch, subagent and skill tools.
 // Not `question` (needs a form the GUI does not have) and not `execute` (Code Mode: no per-call check).
 export const ASK_ACTIONS = ['read', 'edit', 'glob', 'grep', 'shell', 'webfetch', 'websearch', 'subagent', 'skill', 'external_directory'];

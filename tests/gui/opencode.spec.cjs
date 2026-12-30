@@ -141,6 +141,33 @@ function filesUnder(dir) {
     assert.ok(!fs.existsSync(path.join(work, 'denied.txt')), 'denied tool ran');
 
     step('denied: tool did not run');
+    // Auto still asks for commands. Switching to Bypass answers the waiting card and stops later ones.
+    assert.equal(await w.inputValue('#perm'), 'ask', 'a new stick must start on Ask');
+    const settings = path.join(stick, 'home', 'settings.json');
+    await w.selectOption('#perm', 'auto');
+    await w.waitForSelector('#perm-bar[data-level=auto]');
+    assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).permissionLevel, 'auto');
+    await w.fill('#prompt', 'please run:switched');
+    await w.click('#send');
+    await card('switched').and(w.locator('[data-status="asking"]')).waitFor({ timeout: 30000 });
+    w.once('dialog', (d) => d.dismiss());
+    await w.selectOption('#perm', 'bypass');
+    await w.waitForFunction(() => document.getElementById('perm').value === 'auto');
+    assert.equal(await card('switched').getAttribute('data-status'), 'asking', 'cancelled Bypass still ran the tool');
+    w.once('dialog', (d) => d.accept());
+    await w.selectOption('#perm', 'bypass');
+    await card('switched').and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
+    await w.fill('#prompt', 'please run:bypassed');
+    await w.click('#send');
+    await card('bypassed').and(w.locator('[data-status="done"]')).waitFor({ timeout: 30000 });
+    await w.waitForSelector('.session.active[data-state="done"]', { timeout: 30000 });
+    await w.screenshot({ path: SHOT.replace(/(\.png)?$/, '-bypass.png') });
+    assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).permissionLevel, 'auto', 'Bypass must not be remembered');
+    await w.selectOption('#perm', 'ask');
+    await w.waitForSelector('#perm-bar[data-level=ask]');
+
+    step('permission levels: auto asks, cancel keeps auto, bypass runs, bypass not saved');
     // A provider error is shown once, not once per step and again for the run.
     await w.fill('#prompt', 'please fail:auth');
     await w.click('#send');

@@ -8,6 +8,7 @@ import { resolveStickRoot, stickPaths, redirectElectronPaths } from './stickroot
 import { recordHostState, cleanupHostTraces } from './hosttrace.mjs';
 import { unlock, save } from './secrets.mjs';
 import { loadProviders, fetchModels } from './providers.mjs';
+import { loadLevel, saveLevel } from './permissions.mjs';
 import { createOpencodeAdapter } from './harness/opencode.mjs';
 
 const require = createRequire(import.meta.url);
@@ -24,7 +25,8 @@ const SMOKE = process.argv.includes('--smoke');
 let keys = null;          // decrypted keys, main process memory only
 let passphrase = null;    // kept while unlocked so the app can re-encrypt keys.age when a key changes
 const sessions = new Map(); // shell PTYs in the terminal drawer
-const harness = createOpencodeAdapter({ binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
+const settingsFile = path.join(paths.home, 'settings.json');
+const harness = createOpencodeAdapter({ level: loadLevel(settingsFile), binLookup, sessionEnv, runDir: paths.run, workDir: path.join(paths.home, 'workspace') });
 
 function binLookup(name) {
   const exe = process.platform === 'win32' ? `${name}.exe` : name;
@@ -127,6 +129,8 @@ function registerIpc(win) {
   ipcMain.handle('chat:prompt', call((id, text) => harness.sendPrompt(id, text)));
   ipcMain.handle('chat:approve', call((id, permissionId) => harness.approve(id, permissionId)));
   ipcMain.handle('chat:deny', call((id, permissionId) => harness.deny(id, permissionId)));
+  ipcMain.handle('permissions:get', call(() => harness.getLevel()));
+  ipcMain.handle('permissions:set', call((level) => { harness.setLevel(level); saveLevel(settingsFile, level); }));
   ipcMain.handle('chat:abort', call((id) => harness.abort(id)));
   ipcMain.handle('chat:close', call((id) => harness.closeSession(id))); // stops opencode and deletes the chat's files
   harness.onEvent((ev) => { if (!win.isDestroyed()) win.webContents.send('chat:event', ev); });
